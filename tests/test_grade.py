@@ -90,5 +90,12 @@ class CrashInOneRepoIsReportedTest(GradeTest.Base):
             self.assertIn("RecursionError", f.read())
 
 
+class DuplicateTargetsGradedOnceTest(GradeTest.Base):
+    def test_duplicate_targets_graded_once(self):
+        with mock.patch.object(grade, "grade_target", return_value={"target": "a/b", "summary": None}) as fake:
+            cli.main(["grade", "a/b", "a/b", "-o", os.path.join(self.root, "o")])
+        self.assertEqual(fake.call_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

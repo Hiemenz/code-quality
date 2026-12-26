@@ -1077,6 +1077,7 @@ def cmd_grade(args):
         print("error: give at least one repo, or --owner with repos to list", file=sys.stderr)
         return 2
 
+    targets = list(dict.fromkeys(targets))
     results = grade.rank([_grade_one(t, args) for t in targets])
     _emit(json.dumps(results, indent=2) if args.format == "json" else grade.render_table(results), args.output)
     if args.brief:

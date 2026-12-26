@@ -278,5 +278,11 @@ class PointsLostOrderTest(GradeTest.Base):
         self.assertAlmostEqual(lost, 60 * 15 / 27)
 
 
+class DetectsTestCommandTest(GradeTest.Base):
+    def test_detects_test_command(self):
+        _write(self.root, "go.mod", "module x\n")
+        self.assertEqual(grade.detect_test_commands(self.root), ["go test ./..."])
+
+
 if __name__ == "__main__":
     unittest.main()

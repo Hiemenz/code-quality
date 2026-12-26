@@ -125,6 +125,18 @@ def _fixed_config(exclude=()):
     })
 
 
+def detect_test_commands(root):
+    """Likely ways to run the repo's tests, from marker files. Only suggested
+    in the brief; `grade` never runs them.
+    """
+    markers = [
+        ("package.json", "npm test"), ("go.mod", "go test ./..."), ("Cargo.toml", "cargo test"),
+        ("pom.xml", "mvn test"), ("pytest.ini", "pytest"), ("pyproject.toml", "python -m pytest"),
+        ("tests", "python -m unittest discover -s tests"),
+    ]
+    return [command for name, command in markers if os.path.exists(os.path.join(root, name))]
+
+
 def _languages(file_metrics):
     """Lines of code per language, largest first."""
     totals = {}
@@ -146,6 +158,7 @@ def _grade_directory(root, jobs, exclude=()):
     summary = build_summary(file_metrics, compute_scores(file_metrics, config), "scan", root)
     del summary["categories"]["coverage"]
     summary["languages"] = _languages(file_metrics)
+    summary["test_commands"] = detect_test_commands(root)
     return summary
 
 
@@ -263,6 +276,9 @@ def render_brief(result, max_files=_MAX_BRIEF_FILES):
         f"- {name}: {summary['categories'][name]['score']}/100, costs {lost:.1f} points overall"
         for name, lost in points_lost(summary)[:3]
     ]
+    commands = summary.get("test_commands")
+    if commands:
+        lines += ["", "Likely test commands: " + ", ".join(f"`{c}`" for c in commands)]
     lines += ["", "## Findings, worst files first"]
     files = _issues_by_file(summary["issues"])
     for path, issues in files[:max_files]:

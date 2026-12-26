@@ -131,7 +131,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--badges", metavar="DIR", help="Write a shields.io endpoint JSON file per graded repo")
     p.add_argument("--cache", metavar="DIR", help="Reuse a cloned repo result while its commit is unchanged")
     p.add_argument("--repo-jobs", type=_positive, default=1, metavar="N", help="Grade N repos at once (each then uses one process)")
-    p.add_argument("--brief-files", type=int, default=15, metavar="N", help="Files listed in each brief (default: 15)")
+    p.add_argument("--brief-files", type=_positive, default=15, metavar="N", help="Files listed in each brief (default: 15)")
     p.add_argument("--check-gaming", action="store_true", help="For local checkouts: exit 1 if uncommitted changes game the score")
     p.add_argument("--why", action="store_true", help="Show what to fix first (always shown for one repo)")
     p.add_argument("--digest", action="store_true", help="Short change summary for chat (use with --compare)")

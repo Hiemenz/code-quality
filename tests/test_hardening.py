@@ -290,5 +290,11 @@ class OldResultsWithoutALetterStillCompareTest(Base):
         self.assertIn("70.0 -> ", grade_report.render_changes([_sample()], old))
 
 
+class BriefFilesMustBePositiveTest(Base):
+    def test_brief_files_must_be_positive(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            cli.build_parser().parse_args(["grade", "a/b", "--brief-files", "-1"])
+
+
 if __name__ == "__main__":
     unittest.main()

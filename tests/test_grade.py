@@ -131,5 +131,14 @@ class ForksAreOptInTest(GradeTest.Base):
             self.assertNotIn("--source", run.call_args[0][0])
 
 
+class ArchivedAreOptInTest(GradeTest.Base):
+    def test_archived_are_opt_in(self):
+        with mock.patch.object(grade, "_run", return_value="[]") as run:
+            grade.list_owner_repos("o", 5)
+            self.assertIn("--no-archived", run.call_args[0][0])
+            grade.list_owner_repos("o", 5, archived=True)
+            self.assertNotIn("--no-archived", run.call_args[0][0])
+
+
 if __name__ == "__main__":
     unittest.main()

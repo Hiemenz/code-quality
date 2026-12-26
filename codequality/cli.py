@@ -92,6 +92,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--targets-file", metavar="FILE", help="Also grade the repos listed in FILE, one per line (# comments)")
     p.add_argument("--timeout", type=float, default=300, help="Seconds allowed per git fetch (default: 300)")
     p.add_argument("--include-forks", action="store_true", help="With --owner, grade forks too")
+    p.add_argument("--include-archived", action="store_true", help="With --owner, grade archived repos too")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=["text", "json"], default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1072,7 +1073,8 @@ def _grade_targets(args):
     if args.targets_file:
         targets += grade.read_targets(args.targets_file)
     if args.owner:
-        targets += grade.list_owner_repos(args.owner, args.limit, forks=args.include_forks)
+        targets += grade.list_owner_repos(args.owner, args.limit, forks=args.include_forks,
+                                         archived=args.include_archived)
     return list(dict.fromkeys(targets))
 
 

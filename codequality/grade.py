@@ -87,6 +87,14 @@ def _fixed_config():
     return Config({"weights": dict(DEFAULT_CONFIG["weights"], coverage=0), "honor_suppressions": False})
 
 
+def _languages(file_metrics):
+    """Lines of code per language, largest first."""
+    totals = {}
+    for fm in file_metrics:
+        totals[fm.language] = totals.get(fm.language, 0) + fm.loc
+    return dict(sorted(totals.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
 def _grade_directory(root, jobs):
     config = _fixed_config()
     if not discover_files(root, config.exclude, config.include_generic_languages):
@@ -99,6 +107,7 @@ def _grade_directory(root, jobs):
         return None
     summary = build_summary(file_metrics, compute_scores(file_metrics, config), "scan", root)
     del summary["categories"]["coverage"]
+    summary["languages"] = _languages(file_metrics)
     return summary
 
 

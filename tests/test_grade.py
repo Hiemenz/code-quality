@@ -177,5 +177,12 @@ class SingleResultShowsSizeTest(GradeTest.Base):
         self.assertIn("3 files, 120 lines", grade_report.render_table([_sample()]))
 
 
+class LanguagesAreCountedTest(GradeTest.Base):
+    def test_languages_are_counted(self):
+        _write(self.root, "a.py", CODE)
+        summary = grade.grade_target(self.root, jobs=1)["summary"]
+        self.assertEqual(list(summary["languages"]), ["python"])
+
+
 if __name__ == "__main__":
     unittest.main()

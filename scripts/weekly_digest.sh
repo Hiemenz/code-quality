@@ -12,6 +12,7 @@ owner=${1:?usage: weekly_digest.sh <github-owner> [state-dir]}
 state=${2:-$HOME/.local/state/codequality}
 here=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$state"
+rm -f "$state/new.json" "$state/digest.txt"
 
 compare=()
 [ -f "$state/last.json" ] && compare=(--compare "$state/last.json")

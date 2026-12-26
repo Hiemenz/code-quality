@@ -148,5 +148,19 @@ class RequirementErrorNamesTheProblemTest(Base):
         self.assertIn("unknown category: speed", err.getvalue())
 
 
+class FailedDigestRunDoesNotPostOldResultsTest(Base):
+    def test_failed_digest_run_does_not_post_old_results(self):
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "weekly_digest.sh")
+        os.mkdir(self.path("bin"))
+        _write(self.path("bin"), "python3", "#!/bin/sh\nexit 2\n")
+        os.chmod(self.path("bin", "python3"), 0o755)
+        _write(self.root, "new.json", "[]")
+        _write(self.root, "digest.txt", "old news")
+        env = dict(os.environ, PATH=self.path("bin") + os.pathsep + os.environ["PATH"], SLACK_WEBHOOK_URL="")
+        done = subprocess.run(["bash", script, "o", self.root], capture_output=True, text=True, env=env)
+        self.assertNotIn("old news", done.stdout)
+        self.assertNotEqual(done.returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

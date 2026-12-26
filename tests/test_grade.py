@@ -271,5 +271,12 @@ class BriefFileLimitTest(GradeTest.Base):
         self.assertIn("1 more files", grade.render_brief(result, max_files=1))
 
 
+class PointsLostOrderTest(GradeTest.Base):
+    def test_points_lost_order(self):
+        [(first, lost), _] = grade.points_lost(_sample()["summary"])
+        self.assertEqual(first, "security")
+        self.assertAlmostEqual(lost, 60 * 15 / 27)
+
+
 if __name__ == "__main__":
     unittest.main()

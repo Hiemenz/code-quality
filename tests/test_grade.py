@@ -210,5 +210,13 @@ class MinGradeGateTest(GradeTest.Base):
         self.assertEqual(cli._grade_exit_code([_sample()], None, "C"), 0)
 
 
+class CategoryRequirementTest(GradeTest.Base):
+    def test_category_requirement(self):
+        self.assertEqual(len(grade.unmet([_sample()], [grade.parse_requirement("security=80")])), 1)
+        self.assertEqual(grade.unmet([_sample()], [("style", 80.0)]), [])
+        with self.assertRaises(ValueError):
+            grade.parse_requirement("nope=1")
+
+
 if __name__ == "__main__":
     unittest.main()

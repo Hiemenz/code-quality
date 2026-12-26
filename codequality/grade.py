@@ -57,6 +57,24 @@ def clone_url(target):
     raise GradeError(f"not a directory, git URL or owner/repo: {target}")
 
 
+def parse_requirement(text):
+    """`security=80` -> ("security", 80.0); raises ValueError otherwise."""
+    name, _, minimum = text.partition("=")
+    if name not in DEFAULT_CONFIG["weights"] or name == "coverage":
+        raise ValueError(f"unknown category: {name}")
+    return name, float(minimum)
+
+
+def unmet(results, requirements):
+    """Messages for every graded repo that misses a category minimum."""
+    return [
+        f"{r['target']}: {name} {r['summary']['categories'][name]['score']} < {minimum:g}"
+        for r in results if r.get("summary")
+        for name, minimum in requirements
+        if r["summary"]["categories"][name]["score"] < minimum
+    ]
+
+
 def read_targets(path):
     """Targets listed one per line; blank lines and `#` comments ignored."""
     try:

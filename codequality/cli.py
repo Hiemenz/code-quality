@@ -97,6 +97,8 @@ def _add_grade_subparser(sub):
     p.add_argument("--sort", choices=["score", "name"], default="score", help="Order of results (default: worst score first)")
     p.add_argument("--exclude", action="append", default=[], help="Your own glob to skip in every repo (repeatable)")
     p.add_argument("--min-grade", choices=["A", "B", "C", "D"], help="Exit 1 if any graded repo is below this letter")
+    p.add_argument("--require", action="append", default=[], metavar="CATEGORY=MIN", type=grade.parse_requirement,
+                   help="Exit 1 if a category scores below MIN, e.g. security=80 (repeatable)")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1110,7 +1112,11 @@ def cmd_grade(args):
     if args.brief:
         for path in grade.write_briefs(results, args.brief):
             print(f"wrote {path}", file=sys.stderr)
-    return _grade_exit_code(results, args.fail_under, args.min_grade)
+    failures = grade.unmet(results, args.require)
+    for message in failures:
+        print(f"unmet: {message}", file=sys.stderr)
+    code = _grade_exit_code(results, args.fail_under, args.min_grade)
+    return code or (1 if failures else 0)
 
 
 def cmd_diff(args):

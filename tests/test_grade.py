@@ -115,5 +115,12 @@ class TargetsFileTest(GradeTest.Base):
         self.assertEqual(grade.read_targets(path), ["a/b", "c/d"])
 
 
+class SlowGitTimesOutTest(GradeTest.Base):
+    def test_slow_git_times_out(self):
+        with mock.patch.object(grade.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 1)):
+            with self.assertRaisesRegex(grade.GradeError, "timed out"):
+                grade.grade_target("a/b", timeout=1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -33,10 +33,12 @@ class GradeError(Exception):
     """A target couldn't be fetched or listed."""
 
 
-def _run(cmd):
+def _run(cmd, timeout=None):
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, env=env)
+        result = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        raise GradeError(f"{cmd[0]} timed out after {timeout}s") from e
     except OSError as e:
         raise GradeError(f"could not run {cmd[0]}: {e}") from e
     if result.returncode != 0:
@@ -105,7 +107,7 @@ def _head_sha(root):
         return None
 
 
-def grade_target(target, ref=None, jobs=0):
+def grade_target(target, ref=None, jobs=0, timeout=None):
     """Grade one target. Returns a dict with `target`, `commit` and `summary`
     (None when the repo has no source files to grade).
     """
@@ -119,11 +121,11 @@ def grade_target(target, ref=None, jobs=0):
     with tempfile.TemporaryDirectory(prefix="codequality-grade-") as tmp:
         root = os.path.join(tmp, "repo")
         # core.symlinks=false: a link in the repo can't pull in outside files.
-        _run(["git", "clone", "--quiet", "--depth", "1", "-c", "core.symlinks=false", "--", url, root])
+        _run(["git", "clone", "--quiet", "--depth", "1", "-c", "core.symlinks=false", "--", url, root], timeout)
         if ref:
             if ref.startswith("-"):
                 raise GradeError(f"invalid ref: {ref}")
-            _run(["git", "-C", root, "fetch", "--quiet", "--depth", "1", "origin", ref])
+            _run(["git", "-C", root, "fetch", "--quiet", "--depth", "1", "origin", ref], timeout)
             _run(["git", "-C", root, "checkout", "--quiet", "FETCH_HEAD"])
         summary = _grade_directory(root, jobs)
         if summary:

@@ -90,6 +90,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--limit", type=int, default=30, help="Most repos to list with --owner (default: 30)")
     p.add_argument("--ref", help="Branch, tag or commit to grade (cloned repos only)")
     p.add_argument("--targets-file", metavar="FILE", help="Also grade the repos listed in FILE, one per line (# comments)")
+    p.add_argument("--timeout", type=float, default=300, help="Seconds allowed per git fetch (default: 300)")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=["text", "json"], default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1052,7 +1053,7 @@ def cmd_scan(args):
 
 def _grade_one(target, args):
     try:
-        return grade.grade_target(target, ref=args.ref, jobs=args.jobs)
+        return grade.grade_target(target, ref=args.ref, jobs=args.jobs, timeout=args.timeout)
     except Exception as e:  # one broken repo must not abort the whole batch
         error = str(e) if isinstance(e, grade.GradeError) else f"{type(e).__name__}: {e}"
         return {"target": target, "commit": None, "summary": None, "error": error}

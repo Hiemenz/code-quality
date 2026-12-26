@@ -10,11 +10,14 @@ is left out of the average instead of counting as 100.
 Cloning (and `--owner`, via `gh`) uses the network; scoring does not.
 """
 
+import argparse
+import functools
 import hashlib
 import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import warnings
 from datetime import date
@@ -65,7 +68,7 @@ def parse_requirement(text):
     """`security=80` -> ("security", 80.0); raises ValueError otherwise."""
     name, _, minimum = text.partition("=")
     if name not in (*DEFAULT_CONFIG["weights"], "practices") or name == "coverage":
-        raise ValueError(f"unknown category: {name}")
+        raise argparse.ArgumentTypeError(f"unknown category: {name}")
     return name, float(minimum)
 
 
@@ -96,16 +99,27 @@ def load_results(path):
 _CONFIG_NAMES = (".codequality.toml", ".codequality.json")
 
 
-def gaming_signs(root):
+def _changes(root, base):
+    """(status code, path) for changes since `base`, plus uncommitted ones."""
+    changes = {}
+    if base:
+        fields = _run(["git", "-C", root, "diff", "--name-status", "-z", "--no-renames", base, "--"]).split("\0")
+        for code, path in zip(fields[0::2], fields[1::2]):
+            changes[path] = code + " "
+    # -z keeps paths with spaces or non-ASCII names intact.
+    status = _run(["git", "-C", root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"])
+    for entry in filter(None, status.split("\0")):
+        changes.setdefault(entry[3:], entry[:2])
+    return [(code, path) for path, code in changes.items()]
+
+
+def gaming_signs(root, base=None):
     """Ways the uncommitted changes in a git checkout raise a score without
     improving code. `grade` already ignores config and suppressions; this
     catches the rest, and flags those attempts too.
     """
     signs = []
-    # -z keeps paths with spaces or non-ASCII names intact.
-    status = _run(["git", "-C", root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"])
-    for entry in filter(None, status.split("\0")):
-        code, path = entry[:2], entry[3:]
+    for code, path in _changes(root, base):
         if "D" in code:
             signs.append(f"deleted {path}")
         elif os.path.basename(path) in _CONFIG_NAMES:
@@ -115,12 +129,27 @@ def gaming_signs(root):
             continue
         with open(full, encoding="utf-8", errors="replace") as f:
             source = f.read()
-        old = "" if code in ("??", "A ") else _run(["git", "-C", root, "show", f"HEAD:{path}"])
+        old = "" if code == "??" or code.startswith("A") else _run(["git", "-C", root, "show", f"{base or 'HEAD'}:{path}"])
         if len(suppress.parse(source)) > len(suppress.parse(old)):
             signs.append(f"added suppression comments in {path}")
         if generated_code.is_generated(path, source) and not generated_code.is_generated(path, old):
             signs.append(f"marked {path} as generated")
     return signs
+
+
+_USERINFO_RE = re.compile(r"(?<=://)[^/@\s]+@")
+
+
+def redact(text):
+    """Drop `user:token@` from any URL in `text`; reports get shared."""
+    return _USERINFO_RE.sub("", text)
+
+
+def printable(text):
+    """Escape control characters: file names in a graded repo can carry
+    terminal escapes, or newlines that pose as lines of the fix brief.
+    """
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in str(text))
 
 
 def read_targets(path):
@@ -261,9 +290,15 @@ def _cached_grade(root, jobs, exclude, cache, target):
     except (OSError, ValueError):
         pass
     summary = _grade_directory(root, jobs, exclude)
-    os.makedirs(cache, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(summary, f)
+    try:
+        os.makedirs(cache, exist_ok=True)
+        # Written aside then renamed: parallel runs must not see half a file.
+        partial = f"{path}.{os.getpid()}"
+        with open(partial, "w", encoding="utf-8") as f:
+            json.dump(summary, f)
+        os.replace(partial, path)
+    except OSError as e:
+        print(f"warning: could not write the cache: {e}", file=sys.stderr)
     return summary
 
 
@@ -280,12 +315,12 @@ def is_stale(result, today=None):
     return bool(day) and ((today or date.today()) - date.fromisoformat(day)).days > 730
 
 
-def _extra_checks(result, root, history, vulns, ci_slug):
+def _extra_checks(result, root, history, vulns, ci_slug, exclude=()):
     """The opt-in checks; a failed lookup is reported, not fatal."""
     summary = result["summary"]
     if not summary:
         return result
-    wanted = [(history, "history", grade_extras.check_history, root),
+    wanted = [(history, "history", functools.partial(grade_extras.check_history, exclude=exclude), root),
               (vulns, "vulnerabilities", grade_extras.check_vulnerabilities, root),
               (ci_slug, "CI status", grade_extras.check_ci, ci_slug)]
     for enabled, label, check, argument in wanted:
@@ -315,7 +350,7 @@ def grade_target(target, ref=None, jobs=0, timeout=None, exclude=(), cache=None,
         root = os.path.abspath(target)
         result = {"target": target, "commit": _head_sha(root), "summary": _grade_directory(root, jobs, exclude),
                   "last_commit": _last_commit_date(root)}
-        return _extra_checks(result, root, history, vulns, None)
+        return _extra_checks(result, root, history, vulns, None, exclude)
 
     with tempfile.TemporaryDirectory(prefix="codequality-grade-") as tmp:
         root = os.path.join(tmp, "repo")
@@ -325,14 +360,14 @@ def grade_target(target, ref=None, jobs=0, timeout=None, exclude=(), cache=None,
         if ref:
             if ref.startswith("-"):
                 raise GradeError(f"invalid ref: {ref}")
-            _run(["git", "-C", root, "fetch", "--quiet", "--depth", "1", "origin", ref], timeout)
+            _run(["git", "-C", root, "fetch", "--quiet", *depth, "origin", ref], timeout)
             _run(["git", "-C", root, "checkout", "--quiet", "FETCH_HEAD"])
         summary = _cached_grade(root, jobs, exclude, cache, target)
         if summary:
             summary["root"] = target
         result = {"target": target, "commit": _head_sha(root), "summary": summary,
                   "last_commit": _last_commit_date(root)}
-        return _extra_checks(result, root, history, vulns, _github_slug(target) if ci_status else None)
+        return _extra_checks(result, root, history, vulns, _github_slug(target) if ci_status else None, exclude)
 
 
 def rank(results, by="score"):
@@ -441,13 +476,13 @@ def render_brief(result, max_files=_MAX_BRIEF_FILES):
     repo_wide = [i for i in summary["issues"] if i.get("category") == "practices"]
     if repo_wide:
         lines += ["", "## Repo practices", ""]
-        lines += [f"- [{i['severity']}] {i['symbol']}: {i['message']} ({i['file']})" for i in repo_wide]
+        lines += [printable(f"- [{i['severity']}] {i['symbol']}: {i['message']} ({i['file']})") for i in repo_wide]
     lines += ["", "## Findings, worst files first"]
     files = _issues_by_file([i for i in summary["issues"] if i.get("category") != "practices"])
     for path, issues in files[:max_files]:
-        lines += ["", f"### {path}", ""]
+        lines += ["", f"### {printable(path)}", ""]
         lines += [
-            f"- line {i['line']} [{i['severity']}] {i['symbol']}: {i['message']}"
+            printable(f"- line {i['line']} [{i['severity']}] {i['symbol']}: {i['message']}")
             for i in issues[:_MAX_ISSUES_PER_FILE]
         ]
         if len(issues) > _MAX_ISSUES_PER_FILE:
@@ -461,13 +496,22 @@ def _file_stem(target):
     return re.sub(r"[^\w.-]+", "_", target).strip("._") or "repo"
 
 
+def _unique_path(directory, target, extension, taken):
+    stem = _file_stem(target)
+    path, number = os.path.join(directory, stem + extension), 1
+    while path in taken:
+        number += 1
+        path = os.path.join(directory, f"{stem}-{number}{extension}")
+    return path
+
+
 def write_badges(results, directory):
     """Write one shields.io endpoint file per graded target."""
     os.makedirs(directory, exist_ok=True)
     paths = []
     for r in results:
         if r.get("summary"):
-            path = os.path.join(directory, f"{_file_stem(r['target'])}.json")
+            path = _unique_path(directory, r["target"], ".json", paths)
             with open(path, "w", encoding="utf-8") as f:
                 f.write(render_badge(r["summary"]) + "\n")
             paths.append(path)
@@ -481,7 +525,7 @@ def write_briefs(results, directory, max_files=_MAX_BRIEF_FILES):
     for r in results:
         if not r.get("summary"):
             continue
-        path = os.path.join(directory, f"{_file_stem(r['target'])}.md")
+        path = _unique_path(directory, r["target"], ".md", paths)
         with open(path, "w", encoding="utf-8") as f:
             f.write(render_brief(r, max_files))
         paths.append(path)

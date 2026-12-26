@@ -5,7 +5,7 @@ import html
 import io
 import json
 
-from codequality.grade import is_stale, next_steps
+from codequality.grade import is_stale, next_steps, printable
 
 
 def weakest_category(summary):
@@ -112,7 +112,7 @@ def render_top_findings(results, count):
             continue
         issues = sorted(r["summary"]["issues"], key=lambda i: (rank.get(i["severity"], 3), i["file"], i["line"]))
         lines.append(f"\n{r['target']}")
-        lines += [f"  [{i['severity']}] {i['file']}:{i['line']} {i['symbol']}" for i in issues[:count]]
+        lines += [printable(f"  [{i['severity']}] {i['file']}:{i['line']} {i['symbol']}") for i in issues[:count]]
     return "\n".join(lines)
 
 
@@ -126,14 +126,14 @@ def render_changes(results, previous):
         old = (previous.get(r["target"]) or {}).get("summary")
         if old:
             was = old["overall"]["score"]
-            before, after = old["overall"]["grade"], r["summary"]["overall"]["grade"]
+            before, after = old["overall"].get("grade", "?"), r["summary"]["overall"]["grade"]
             lines.append(f"  {new - was:+6.1f}  {before} {was} -> {after} {new}  {r['target']}")
         else:
             lines.append(f"     new  {new}  {r['target']}")
     return "\n".join(lines)
 
 
-_SECRET_SYMBOLS = ("hardcoded-secret", "committed-secret-file")
+_SECRET_SYMBOLS = ("hardcoded-secret", "committed-secret-file", "secret-in-history")
 
 
 def _secrets_by_file(result):

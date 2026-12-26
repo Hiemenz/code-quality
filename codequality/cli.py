@@ -3,6 +3,7 @@ import json
 import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 
 from codequality import (
     __version__, ai_report, annotation_coverage, api_diff, arch_conformance, baseline as baseline_mod, churn,
@@ -100,16 +101,23 @@ def _add_setup_grade_subparser(sub):
     p.add_argument("--force", action="store_true", help="Replace an existing workflow")
 
 
+def _positive(text):
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return value
+
+
 def _add_grade_subparser(sub):
     p = sub.add_parser(
         "grade", help="Grade repos by owner/repo, git URL or path, ignoring their own config",
     )
     p.add_argument("targets", nargs="*", metavar="REPO", help="owner/repo, git URL or local directory")
     p.add_argument("--owner", help="Also grade a GitHub user's or org's own repos (needs `gh`)")
-    p.add_argument("--limit", type=int, default=30, help="Most repos to list with --owner (default: 30)")
+    p.add_argument("--limit", type=_positive, default=30, help="Most repos to list with --owner (default: 30)")
     p.add_argument("--ref", help="Branch, tag or commit to grade (cloned repos only)")
     p.add_argument("--targets-file", metavar="FILE", help="Also grade the repos listed in FILE, one per line (# comments)")
-    p.add_argument("--timeout", type=float, default=300, help="Seconds allowed per git fetch (default: 300)")
+    p.add_argument("--timeout", type=float, default=None, help="Seconds per git fetch (default: 300; 1800 with --history)")
     p.add_argument("--include-forks", action="store_true", help="With --owner, grade forks too")
     p.add_argument("--include-archived", action="store_true", help="With --owner, grade archived repos too")
     p.add_argument("--top", type=int, default=0, metavar="N", help="Also list the N worst findings per repo (text format)")
@@ -122,8 +130,8 @@ def _add_grade_subparser(sub):
     p.add_argument("--compare", metavar="FILE", help="Show the score change since a --save file")
     p.add_argument("--badges", metavar="DIR", help="Write a shields.io endpoint JSON file per graded repo")
     p.add_argument("--cache", metavar="DIR", help="Reuse a cloned repo result while its commit is unchanged")
-    p.add_argument("--repo-jobs", type=int, default=1, metavar="N", help="Grade N repos at once (each then uses one process)")
-    p.add_argument("--brief-files", type=int, default=15, metavar="N", help="Files listed in each brief (default: 15)")
+    p.add_argument("--repo-jobs", type=_positive, default=1, metavar="N", help="Grade N repos at once (each then uses one process)")
+    p.add_argument("--brief-files", type=_positive, default=15, metavar="N", help="Files listed in each brief (default: 15)")
     p.add_argument("--check-gaming", action="store_true", help="For local checkouts: exit 1 if uncommitted changes game the score")
     p.add_argument("--why", action="store_true", help="Show what to fix first (always shown for one repo)")
     p.add_argument("--digest", action="store_true", help="Short change summary for chat (use with --compare)")
@@ -132,6 +140,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--ci-status", action="store_true", help="For GitHub repos: check the latest CI runs passed (needs gh)")
     p.add_argument("--trend-file", metavar="FILE", help="Append the scores to this history file")
     p.add_argument("--chart", metavar="FILE", help="Write an HTML chart of --trend-file")
+    p.add_argument("--gaming-base", metavar="REF", help="With --check-gaming, also check commits since REF")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1095,12 +1104,17 @@ def cmd_scan(args):
 
 def _grade_one(target, args):
     try:
-        return grade.grade_target(target, ref=args.ref, jobs=args.jobs, timeout=args.timeout,
+        result = grade.grade_target(target, ref=args.ref, jobs=args.jobs,
+                                  timeout=args.timeout or (1800 if args.history else 300),
                                   exclude=args.exclude, cache=args.cache,
                                   history=args.history, vulns=args.vulns, ci_status=args.ci_status)
+        result["target"] = grade.redact(result["target"])
+        if result.get("summary"):
+            result["summary"]["root"] = result["target"]
+        return result
     except Exception as e:  # one broken repo must not abort the whole batch
         error = str(e) if isinstance(e, grade.GradeError) else f"{type(e).__name__}: {e}"
-        return {"target": target, "commit": None, "summary": None, "error": error}
+        return {"target": grade.redact(target), "commit": None, "summary": None, "error": grade.redact(error)}
 
 
 def _grade_exit_code(results, args, failures):
@@ -1116,6 +1130,8 @@ def _grade_exit_code(results, args, failures):
 
 def _grade_outputs(results, previous, args):
     """Print the results and write whatever files were asked for."""
+    for path in filter(None, (args.output, args.save, args.trend_file, args.chart)):
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     text = grade_report.RENDERERS[args.format](results)
     if args.format == "text":
         if args.why or len(results) == 1:
@@ -1149,9 +1165,27 @@ def _grade_targets(args):
     if args.targets_file:
         targets += grade.read_targets(args.targets_file)
     if args.owner:
-        targets += grade.list_owner_repos(args.owner, args.limit, forks=args.include_forks,
-                                         archived=args.include_archived)
+        listed = grade.list_owner_repos(args.owner, args.limit, forks=args.include_forks,
+                                        archived=args.include_archived)
+        if len(listed) >= args.limit:
+            print(f"warning: stopped at --limit {args.limit}; {args.owner} may have more repos", file=sys.stderr)
+        targets += listed
     return list(dict.fromkeys(targets))
+
+
+def _surviving(pool, targets, args):
+    """A result per target, finishing the rest in this process if a worker is killed
+    (usually for running out of memory).
+    """
+    count = 0
+    try:
+        for result in (pool.map if pool else map)(_grade_one, targets, [args] * len(targets)):
+            count += 1
+            yield result
+    except BrokenProcessPool:
+        print("warning: a worker process died; continuing one repo at a time", file=sys.stderr)
+        for target in targets[count:]:
+            yield _grade_one(target, args)
 
 
 def _grade_all(targets, args):
@@ -1162,10 +1196,9 @@ def _grade_all(targets, args):
         pool = ProcessPoolExecutor(max_workers=args.repo_jobs)
     graded = []
     try:
-        results = (pool.map if pool else map)(_grade_one, targets, [args] * len(targets))
-        for number, result in enumerate(results, start=1):
+        for number, result in enumerate(_surviving(pool, targets, args), start=1):
             if len(targets) > 1:
-                print(f"[{number}/{len(targets)}] {result['target']}", file=sys.stderr)
+                print(f"[{number}/{len(targets)}] {grade.redact(result['target'])}", file=sys.stderr)
             graded.append(result)
     finally:
         if pool:
@@ -1173,11 +1206,11 @@ def _grade_all(targets, args):
     return graded
 
 
-def _gaming_failures(targets):
+def _gaming_failures(targets, base=None):
     found = []
     for target in filter(os.path.isdir, targets):
         try:
-            found += [f"{target}: {sign}" for sign in grade.gaming_signs(target)]
+            found += [f"{target}: {sign}" for sign in grade.gaming_signs(target, base=base)]
         except grade.GradeError as e:
             found.append(f"{target}: could not check changes: {e}")
     for message in found:
@@ -1210,7 +1243,7 @@ def cmd_grade(args):
     for message in failures:
         print(f"unmet: {message}", file=sys.stderr)
     if args.check_gaming:
-        failures += _gaming_failures(targets)
+        failures += _gaming_failures(targets, args.gaming_base)
     return _grade_exit_code(results, args, failures)
 
 

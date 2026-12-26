@@ -57,6 +57,7 @@ def _has_real_test(root, files):
     return any(
         path.endswith(_SOURCE_EXTENSIONS) and (is_test_file(path) or _TEST_RE.search(path))
         and _ASSERT_RE.search(_read(root, path))
+        or path.endswith(".rs") and "#[test]" in _read(root, path)
         for path in files
     )
 
@@ -71,7 +72,7 @@ def _missing_basics(root, files):
         yield "no-readme", 20, "warn", ".", "No README"
     elif len([line for line in _read(root, readme).splitlines() if line.strip()]) < _MIN_README_LINES:
         yield "thin-readme", 10, "warn", readme, f"README has under {_MIN_README_LINES} lines of text"
-    if not any(p.startswith((".github/workflows/", ".circleci/")) or p in (".gitlab-ci.yml", "Jenkinsfile")
+    if not any(p.startswith((".github/workflows/", ".circleci/")) or p in (".gitlab-ci.yml", "Jenkinsfile", ".travis.yml", "azure-pipelines.yml")
                for p in files):
         yield "no-ci", 15, "warn", ".", "No CI workflow"
     if not any(name.startswith(("license", "licence", "copying")) for name in top):
@@ -80,9 +81,24 @@ def _missing_basics(root, files):
         yield "no-gitignore", 5, "info", ".", "No .gitignore"
 
 
+_DECLARES_RE = {
+    "package.json": r'"(devD|peerD|optionalD|d)ependencies"\s*:\s*\{\s*"',
+    "pyproject.toml": r"""(?m)^\s*(dependencies\s*=\s*\[\s*["']|\[tool\.poetry\.dependencies\])""",
+    "Cargo.toml": r"(?m)^\[(dev-|build-)?dependencies",
+    "go.mod": r"(?m)^require\b",
+}
+
+
+def _declares_dependencies(root, files, manifest):
+    return any(re.search(_DECLARES_RE[manifest], _read(root, p)) for p in files if os.path.basename(p) == manifest)
+
+
 def _committed_problems(root, files):
     """Things that are tracked but shouldn't be, or lack a companion."""
-    secrets = [p for p in files if _SECRET_NAME_RE.match(os.path.basename(p))]
+    secrets = [
+        p for p in files if _SECRET_NAME_RE.match(os.path.basename(p))
+        and (not p.endswith(".pem") or "PRIVATE KEY" in _read(root, p))
+    ]
     if secrets:
         yield "committed-secret-file", 40, "error", secrets[0], f"{len(secrets)} secret-looking file(s) are tracked"
     artifacts = [p for p in files if _ARTIFACT_DIRS & set(p.split("/")[:-1])]
@@ -93,7 +109,7 @@ def _committed_problems(root, files):
     if large:
         yield "large-file", 10, "warn", large[0], f"{len(large)} tracked file(s) over 5 MB"
     names = {os.path.basename(p) for p in files}
-    unpinned = [m for m, locks in _LOCKFILES.items() if m in names and not names & set(locks)]
+    unpinned = [m for m, locks in _LOCKFILES.items() if m in names and not names & set(locks) and _declares_dependencies(root, files, m)]
     if unpinned:
         yield "no-lockfile", 10, "warn", unpinned[0], f"{', '.join(unpinned)} has no lockfile"
 

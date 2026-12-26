@@ -3,6 +3,7 @@ files: full git history, GitHub's CI results and the OSV vulnerability
 database. Each adds findings to the `practices` category.
 """
 
+import fnmatch
 import json
 import os
 import subprocess
@@ -39,10 +40,14 @@ def add_finding(summary, symbol, points, severity, path, message):
     })
 
 
-def check_history(summary, root):
+def check_history(summary, root, exclude=()):
     """Secrets deleted from the files but still in git history."""
+    shallow = subprocess.run(["git", "-C", root, "rev-parse", "--is-shallow-repository"], capture_output=True, text=True)
+    if shallow.stdout.strip() == "true":
+        raise ValueError("shallow clone, older commits are missing (git fetch --unshallow)")
     hits = history_secrets.scan(root, max_commits=_MAX_COMMITS)
-    gone = sorted({(h["file"], h["commit"]) for h in hits if not h["still_in_head"]})
+    gone = sorted({(h["file"], h["commit"]) for h in hits if not h["still_in_head"]
+                   and not any(fnmatch.fnmatch(h["file"], pattern) for pattern in exclude)})
     if gone:
         path, commit = gone[0]
         add_finding(summary, "secret-in-history", 30, "error", path,
@@ -65,7 +70,7 @@ def check_ci(summary, slug):
     latest = {}
     for run in json.loads(runs.stdout or "[]"):  # newest first
         latest.setdefault(run["id"], run)
-    failing = sorted(r["name"] for r in latest.values() if r["result"] == "failure")
+    failing = sorted(r["name"] for r in latest.values() if r["result"] in ("failure", "timed_out", "startup_failure"))
     if failing:
         add_finding(summary, "ci-failing", 15, "warn", ".github/workflows",
                     f"Latest run failed for: {', '.join(failing)}")

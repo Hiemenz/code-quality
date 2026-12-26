@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 import warnings
 
-from codequality import __version__
+from codequality import __version__, generated_code, suppress
 from codequality.config import DEFAULT_CONFIG, Config
 from codequality.report import build_summary, render_badge
 from codequality.scanner import discover_files, scan_repo
@@ -45,7 +45,7 @@ def _run(cmd, timeout=None):
         raise GradeError(f"could not run {cmd[0]}: {e}") from e
     if result.returncode != 0:
         raise GradeError(result.stderr.strip() or f"{cmd[0]} exited {result.returncode}")
-    return result.stdout.strip()
+    return result.stdout.rstrip()
 
 
 def clone_url(target):
@@ -89,6 +89,35 @@ def load_results(path):
             return {r["target"]: r for r in json.load(f)}
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise GradeError(f"cannot read results {path}: {e}") from e
+
+
+_CONFIG_NAMES = (".codequality.toml", ".codequality.json")
+
+
+def gaming_signs(root):
+    """Ways the uncommitted changes in a git checkout raise a score without
+    improving code. `grade` already ignores config and suppressions; this
+    catches the rest, and flags those attempts too.
+    """
+    signs = []
+    status = _run(["git", "-C", root, "status", "--porcelain", "--untracked-files=all"])
+    for line in status.splitlines():
+        code, path = line[:2], line.split()[-1]
+        if "D" in code:
+            signs.append(f"deleted {path}")
+        elif os.path.basename(path) in _CONFIG_NAMES:
+            signs.append(f"changed scanner config {path}")
+        full = os.path.join(root, path)
+        if "D" in code or not os.path.isfile(full):
+            continue
+        with open(full, encoding="utf-8", errors="replace") as f:
+            source = f.read()
+        old = "" if code in ("??", "A ") else _run(["git", "-C", root, "show", f"HEAD:{path}"])
+        if len(suppress.parse(source)) > len(suppress.parse(old)):
+            signs.append(f"added suppression comments in {path}")
+        if generated_code.is_generated(path, source) and not generated_code.is_generated(path, old):
+            signs.append(f"marked {path} as generated")
+    return signs
 
 
 def read_targets(path):

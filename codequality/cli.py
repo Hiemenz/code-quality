@@ -106,6 +106,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--cache", metavar="DIR", help="Reuse a cloned repo result while its commit is unchanged")
     p.add_argument("--repo-jobs", type=int, default=1, metavar="N", help="Grade N repos at once (each then uses one process)")
     p.add_argument("--brief-files", type=int, default=15, metavar="N", help="Files listed in each brief (default: 15)")
+    p.add_argument("--check-gaming", action="store_true", help="For local checkouts: exit 1 if uncommitted changes game the score")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1114,6 +1115,18 @@ def _grade_all(targets, args):
     return graded
 
 
+def _gaming_failures(targets):
+    found = []
+    for target in filter(os.path.isdir, targets):
+        try:
+            found += [f"{target}: {sign}" for sign in grade.gaming_signs(target)]
+        except grade.GradeError as e:
+            found.append(f"{target}: could not check changes: {e}")
+    for message in found:
+        print(f"gaming: {message}", file=sys.stderr)
+    return found
+
+
 def cmd_grade(args):
     """Handle `codequality grade`: clone, grade and rank one or more repos."""
     try:
@@ -1144,6 +1157,8 @@ def cmd_grade(args):
     failures = grade.unmet(results, args.require)
     for message in failures:
         print(f"unmet: {message}", file=sys.stderr)
+    if args.check_gaming:
+        failures += _gaming_failures(targets)
     code = _grade_exit_code(results, args.fail_under, args.min_grade)
     return code or (1 if failures else 0)
 

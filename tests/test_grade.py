@@ -284,5 +284,17 @@ class DetectsTestCommandTest(GradeTest.Base):
         self.assertEqual(grade.detect_test_commands(self.root), ["go test ./..."])
 
 
+class DetectsGamingTest(GradeTest.Base):
+    def test_detects_gaming(self):
+        _write(self.root, "a.py", "x = 1\n")
+        _write(self.root, "b.py", "y = 2\n")
+        _git_repo(self.root)
+        self.assertEqual(grade.gaming_signs(self.root), [])
+        _write(self.root, "a.py", "x = 1  # codequality: ignore\n")
+        os.remove(os.path.join(self.root, "b.py"))
+        self.assertEqual(sorted(grade.gaming_signs(self.root)),
+                         ["added suppression comments in a.py", "deleted b.py"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -94,5 +94,18 @@ class StagedThenEditedNewFileTest(Base):
         self.assertEqual(grade.gaming_signs(self.root), [])
 
 
+class GamingSeesCommittedChangesTest(Base):
+    def test_gaming_sees_committed_changes(self):
+        _write(self.root, "a.py", "x = 1\n")
+        _write(self.root, "b.py", "y = 1\n")
+        _git_repo(self.root)
+        self.git("tag", "base")
+        _write(self.root, "a.py", "x = 1  # codequality: ignore\n")
+        self.git("rm", "-q", "b.py")
+        self.git("commit", "-qam", "agent work")
+        self.assertEqual(sorted(grade.gaming_signs(self.root, base="base")),
+                         ["added suppression comments in a.py", "deleted b.py"])
+
+
 if __name__ == "__main__":
     unittest.main()

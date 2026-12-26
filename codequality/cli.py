@@ -132,6 +132,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--ci-status", action="store_true", help="For GitHub repos: check the latest CI runs passed (needs gh)")
     p.add_argument("--trend-file", metavar="FILE", help="Append the scores to this history file")
     p.add_argument("--chart", metavar="FILE", help="Write an HTML chart of --trend-file")
+    p.add_argument("--gaming-base", metavar="REF", help="With --check-gaming, also check commits since REF")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1178,11 +1179,11 @@ def _grade_all(targets, args):
     return graded
 
 
-def _gaming_failures(targets):
+def _gaming_failures(targets, base=None):
     found = []
     for target in filter(os.path.isdir, targets):
         try:
-            found += [f"{target}: {sign}" for sign in grade.gaming_signs(target)]
+            found += [f"{target}: {sign}" for sign in grade.gaming_signs(target, base=base)]
         except grade.GradeError as e:
             found.append(f"{target}: could not check changes: {e}")
     for message in found:
@@ -1215,7 +1216,7 @@ def cmd_grade(args):
     for message in failures:
         print(f"unmet: {message}", file=sys.stderr)
     if args.check_gaming:
-        failures += _gaming_failures(targets)
+        failures += _gaming_failures(targets, args.gaming_base)
     return _grade_exit_code(results, args, failures)
 
 

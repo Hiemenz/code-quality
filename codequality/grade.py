@@ -96,16 +96,27 @@ def load_results(path):
 _CONFIG_NAMES = (".codequality.toml", ".codequality.json")
 
 
-def gaming_signs(root):
+def _changes(root, base):
+    """(status code, path) for changes since `base`, plus uncommitted ones."""
+    changes = {}
+    if base:
+        fields = _run(["git", "-C", root, "diff", "--name-status", "-z", "--no-renames", base, "--"]).split("\0")
+        for code, path in zip(fields[0::2], fields[1::2]):
+            changes[path] = code + " "
+    # -z keeps paths with spaces or non-ASCII names intact.
+    status = _run(["git", "-C", root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"])
+    for entry in filter(None, status.split("\0")):
+        changes.setdefault(entry[3:], entry[:2])
+    return [(code, path) for path, code in changes.items()]
+
+
+def gaming_signs(root, base=None):
     """Ways the uncommitted changes in a git checkout raise a score without
     improving code. `grade` already ignores config and suppressions; this
     catches the rest, and flags those attempts too.
     """
     signs = []
-    # -z keeps paths with spaces or non-ASCII names intact.
-    status = _run(["git", "-C", root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"])
-    for entry in filter(None, status.split("\0")):
-        code, path = entry[:2], entry[3:]
+    for code, path in _changes(root, base):
         if "D" in code:
             signs.append(f"deleted {path}")
         elif os.path.basename(path) in _CONFIG_NAMES:
@@ -115,7 +126,7 @@ def gaming_signs(root):
             continue
         with open(full, encoding="utf-8", errors="replace") as f:
             source = f.read()
-        old = "" if code == "??" or code.startswith("A") else _run(["git", "-C", root, "show", f"HEAD:{path}"])
+        old = "" if code == "??" or code.startswith("A") else _run(["git", "-C", root, "show", f"{base or 'HEAD'}:{path}"])
         if len(suppress.parse(source)) > len(suppress.parse(old)):
             signs.append(f"added suppression comments in {path}")
         if generated_code.is_generated(path, source) and not generated_code.is_generated(path, old):

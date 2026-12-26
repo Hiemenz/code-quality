@@ -5,13 +5,12 @@ from git's object history; the blob with the secret in it is still
 reachable from every commit that had it, forever, unless the repo was
 rewritten with something like `git filter-repo`/BFG.
 
-Mechanically: walk commits (newest-first, optionally bounded -- see
-`DEFAULT_MAX_COMMITS` below), diff each one against its first parent
-(`codequality.git_utils.diff_text_for_commit`, same empty-tree-sha fallback
-for root commits as `edit_distance.py` uses), and run the *exact same*
-hardcoded-secret regex the generic per-language analyzer uses
-(`codequality.analyzers.secrets.SECRET_ASSIGN_RE` -- shared, not
-reimplemented here) against only the lines that commit *added*. A secret
+Mechanically: stream one `git log -p` (newest-first, optionally bounded --
+see `DEFAULT_MAX_COMMITS` below) and run the same
+hardcoded-secret patterns as the other analyzers
+(`codequality.analyzers.secrets.LOOSE_ASSIGN_RE`, which also matches names
+like `consumer_secret`)
+against only the lines that commit *added*. A secret
 that was always there and never added within the scanned range doesn't
 need re-flagging on every single commit that happened to touch the file.
 
@@ -20,40 +19,78 @@ in the file at `HEAD`. If it doesn't, that's the headline finding of this
 whole feature: a secret that's genuinely gone from the working tree today
 but still sitting in a historical blob that `git clone` hands to anyone.
 
-Performance tradeoff: diffing every commit in a large repo's full history
-is `O(commits)` git subprocess calls, which can be slow (seconds to
-minutes) on a repo with tens of thousands of commits. `max_commits`
-defaults to `DEFAULT_MAX_COMMITS` (500, newest-first) for that reason --
+Performance tradeoff: reading a large repo's full history still takes time,
+so `max_commits` defaults to `DEFAULT_MAX_COMMITS` (500, newest-first) --
 pass `max_commits=None` (`--all-commits` on the CLI) to scan everything, or
-`since` to bound the walk to commits reachable from `HEAD` but not from
-some earlier ref/tag (`git log SINCE..HEAD` semantics -- a *ref*, unlike
-the date-string `--since` accepted by `churn`/`edit-distance`/`commit-lint`).
+`since` (a *ref*, `git log SINCE..HEAD` semantics, unlike the date-string
+`--since` of `churn`/`edit-distance`/`commit-lint`) to bound the walk.
 """
 
-from codequality.analyzers.secrets import SECRET_ASSIGN_RE, is_placeholder
-from codequality.git_utils import GitError, _run, diff_text_for_commit, get_file_at_ref, parse_added_lines
+import re
+import subprocess
+import tempfile
+
+from codequality.analyzers.secrets import LOOSE_ASSIGN_RE, is_placeholder, is_reference
+from codequality.git_utils import GitError, get_file_at_ref
 
 DEFAULT_MAX_COMMITS = 500
+_COMMIT_MARK = "\x01commit "
+# Lockfiles are machine-written and full of hashes under token-like names.
+_LOCKFILE_RE = re.compile(r"(^|/)(poetry\.lock|uv\.lock|Cargo\.lock|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum)$")
+_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)")
 
 
-def _commit_shas(cwd, since=None, max_commits=DEFAULT_MAX_COMMITS):
-    """Commit shas reachable from HEAD, newest-first. `since`, if given, is
-    a git ref (tag/branch/sha) -- the walk is bounded to `since..HEAD`, i.e.
-    commits reachable from HEAD but not from `since`. `max_commits=None`
-    means no cap (full history).
+def _log_lines(cwd, since=None, max_commits=DEFAULT_MAX_COMMITS):
+    """Stream one `git log -p` of commits reachable from HEAD, newest-first.
+    One process for the whole walk: starting one per commit and file is far
+    too slow on a large repo. Merges are diffed against their first parent.
     """
-    args = ["log", "--format=%H"]
-    if since:
-        args.append(f"{since}..HEAD")
+    args = ["git", "-c", "core.quotepath=false", "log", "-p", "-U0", "--no-color", "--no-ext-diff",
+            "--no-textconv", "--diff-merges=first-parent", "--src-prefix=a/", "--dst-prefix=b/",
+            f"--format={_COMMIT_MARK}%H"]
     if max_commits is not None:
         args += ["-n", str(max_commits)]
-    try:
-        raw = _run(args, cwd)
-    except GitError:
-        if since is None:
-            return []  # e.g. a freshly-initialized repo with no commits yet
-        raise  # a bad --since ref should be reported, not silently swallowed
-    return [line for line in raw.splitlines() if line.strip()]
+    if since:
+        args.append(f"{since}..HEAD")
+    with tempfile.TemporaryFile() as errors:
+        with subprocess.Popen(args, cwd=cwd, stdout=subprocess.PIPE, stderr=errors) as process:
+            for raw in process.stdout:
+                yield raw.decode("utf-8", errors="replace").rstrip("\r\n")
+        # A repo with no commits fails too, and has nothing to report; a bad
+        # --since ref should be reported, not silently swallowed.
+        if process.returncode != 0 and since:
+            errors.seek(0)
+            raise GitError(errors.read().decode("utf-8", errors="replace").strip())
+
+
+def _added_lines(lines):
+    """(commit sha, path, line number, text) for every line a commit added."""
+    sha = path = None
+    number, in_hunk = 0, False
+    for line in lines:
+        if line.startswith(_COMMIT_MARK):
+            sha, path, in_hunk = line[len(_COMMIT_MARK):], None, False
+        elif line.startswith("diff --git "):
+            path, in_hunk = None, False
+        elif not in_hunk and line.startswith("+++ "):
+            target = line[4:].rstrip("\t")
+            path = target[2:] if target.startswith("b/") else None
+        elif line.startswith("@@ "):
+            match = _HUNK_RE.match(line)
+            number, in_hunk = int(match.group(1)) if match else 0, True
+        elif in_hunk and path and line.startswith("+"):
+            yield sha, path, number, line[1:]
+            number += 1
+
+
+def _secret_hits(lines):
+    """[(sha, path, lineno, name, value), ...] for added lines that look like secrets."""
+    for sha, path, number, text in _added_lines(lines):
+        if _LOCKFILE_RE.search(path):
+            continue
+        m = LOOSE_ASSIGN_RE.search(text)
+        if m and not is_placeholder(m.group(2)) and not is_reference(m.group(2), m.group(1)):
+            yield sha, path, number, m.group(1), m.group(2)
 
 
 def _redact(value):
@@ -81,9 +118,9 @@ def _secret_hits_in_commit(cwd, sha):
         for lineno in sorted(linenos):
             if lineno < 1 or lineno > len(lines):
                 continue
-            m = SECRET_ASSIGN_RE.search(lines[lineno - 1])
-            if m and not is_placeholder(m.group(3)):
-                hits.append((path, lineno, m.group(1), m.group(3)))
+            m = LOOSE_ASSIGN_RE.search(lines[lineno - 1])
+            if m and not is_placeholder(m.group(2)) and not is_reference(m.group(2), m.group(1)):
+                hits.append((path, lineno, m.group(1), m.group(2)))
     return hits
 
 
@@ -104,20 +141,18 @@ def scan(root, since=None, max_commits=DEFAULT_MAX_COMMITS):
     finding: the secret is gone from the working tree but still reachable
     in history).
     """
-    shas = _commit_shas(root, since=since, max_commits=max_commits)
     head_cache = {}
-    results = []
-    for sha in shas:
-        for path, lineno, name, value in _secret_hits_in_commit(root, sha):
-            results.append({
-                "commit": sha[:10],
-                "file": path,
-                "line": lineno,
-                "name": name,
-                "redacted": _redact(value),
-                "still_in_head": _still_in_head(root, path, value, head_cache),
-            })
-    return results
+    return [
+        {
+            "commit": sha[:10],
+            "file": path,
+            "line": lineno,
+            "name": name,
+            "redacted": _redact(value),
+            "still_in_head": _still_in_head(root, path, value, head_cache),
+        }
+        for sha, path, lineno, name, value in _secret_hits(_log_lines(root, since=since, max_commits=max_commits))
+    ]
 
 
 def _format_hit(h):

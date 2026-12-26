@@ -9,7 +9,7 @@ from codequality import (
     commit_lint, compliance,
     complexity_coverage_risk, complexity_regression_diff, complexity_trend, config_drift, config_validate, conventions,
     dead_code_confidence,
-    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, grade, grade_report, grade_setup, hallucination_metrics,
+    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, grade, grade_report, grade_setup, grade_trend, hallucination_metrics,
     history_secrets, hotspots, large_files, migration_check, mutation, orphaned_config, ownership, pipeline,
     pr_comment, project_init, property_scaffold, report_compare, suppression_debt, todo_age,
 )
@@ -127,6 +127,11 @@ def _add_grade_subparser(sub):
     p.add_argument("--check-gaming", action="store_true", help="For local checkouts: exit 1 if uncommitted changes game the score")
     p.add_argument("--why", action="store_true", help="Show what to fix first (always shown for one repo)")
     p.add_argument("--digest", action="store_true", help="Short change summary for chat (use with --compare)")
+    p.add_argument("--history", action="store_true", help="Also search git history for removed secrets (full clone)")
+    p.add_argument("--vulns", action="store_true", help="Look up pinned dependencies in OSV (sends their names and versions)")
+    p.add_argument("--ci-status", action="store_true", help="For GitHub repos: check the latest CI runs passed (needs gh)")
+    p.add_argument("--trend-file", metavar="FILE", help="Append the scores to this history file")
+    p.add_argument("--chart", metavar="FILE", help="Write an HTML chart of --trend-file")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1091,7 +1096,8 @@ def cmd_scan(args):
 def _grade_one(target, args):
     try:
         return grade.grade_target(target, ref=args.ref, jobs=args.jobs, timeout=args.timeout,
-                                  exclude=args.exclude, cache=args.cache)
+                                  exclude=args.exclude, cache=args.cache,
+                                  history=args.history, vulns=args.vulns, ci_status=args.ci_status)
     except Exception as e:  # one broken repo must not abort the whole batch
         error = str(e) if isinstance(e, grade.GradeError) else f"{type(e).__name__}: {e}"
         return {"target": target, "commit": None, "summary": None, "error": error}
@@ -1114,6 +1120,7 @@ def _grade_outputs(results, previous, args):
     if args.format == "text":
         if args.why or len(results) == 1:
             text += "\n" + grade_report.render_next_steps(results)
+        text += grade_report.render_stale(results) and "\n" + grade_report.render_stale(results)
         if args.top > 0:
             text += "\n" + grade_report.render_top_findings(results, args.top)
         if previous is not None:
@@ -1127,6 +1134,11 @@ def _grade_outputs(results, previous, args):
         grade.save_results(results, args.save)
     if args.badges:
         grade.write_badges(results, args.badges)
+    if args.trend_file:
+        grade_trend.record(results, args.trend_file)
+        if args.chart:
+            with open(args.chart, "w", encoding="utf-8") as f:
+                f.write(grade_trend.render_chart(grade_trend.load(args.trend_file)))
     if args.brief:
         for path in grade.write_briefs(results, args.brief, args.brief_files):
             print(f"wrote {path}", file=sys.stderr)
@@ -1182,11 +1194,17 @@ def cmd_grade(args):
     except grade.GradeError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    if args.chart and not args.trend_file:
+        print("error: --chart needs --trend-file", file=sys.stderr)
+        return 2
     if not targets:
         print("error: give at least one repo, or --owner with repos to list", file=sys.stderr)
         return 2
 
     results = grade.rank(_grade_all(targets, args), by=args.sort)
+    for r in results:
+        for warning in r.get("warnings", []):
+            print(f"warning: {r['target']}: {warning}", file=sys.stderr)
     _grade_outputs(results, previous, args)
     failures = grade.unmet(results, args.require)
     for message in failures:

@@ -1,5 +1,6 @@
 import argparse
 import contextlib
+import datetime
 import io
 import os
 import subprocess
@@ -8,7 +9,7 @@ import unittest
 import warnings
 from unittest import mock
 
-from codequality import cli, grade, grade_report, grade_setup, practices
+from codequality import cli, grade, grade_extras, grade_report, grade_setup, grade_trend, history_secrets, practices
 from codequality.analyzers import secrets
 
 CODE = "def run(x):\n    return eval(x)  # codequality: ignore\n"
@@ -413,6 +414,69 @@ class DigestTest(unittest.TestCase):
     def test_script_parses(self):
         script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "weekly_digest.sh")
         self.assertEqual(subprocess.run(["bash", "-n", script]).returncode, 0)
+
+
+class HistoryTest(GradeTest.Base):
+    def test_removed_compound_named_secret_is_found(self):
+        _write(self.root, "auth.py", "consumer_secret = 'a1b2c3d4e5f6g7h8i9'\n")
+        _git_repo(self.root)
+        _write(self.root, "auth.py", "consumer_secret = None\n")
+        subprocess.run(["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                        "-c", "commit.gpgsign=false", "commit", "-qam", "remove"], check=True)
+        _write(self.root, "uv.lock", "token = 'a1b2c3d4e5f6g7h8i9'\n")
+        subprocess.run(["git", "-C", self.root, "add", "-A"], check=True)
+        subprocess.run(["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                        "-c", "commit.gpgsign=false", "commit", "-qm", "lock"], check=True)
+        [hit] = history_secrets.scan(self.root)
+        self.assertNotIn("a1b2c3d4e5f6g7h8i9", str(hit))
+        summary = grade.grade_target(f"file://{self.root}", jobs=1, history=True)["summary"]
+        self.assertIn("secret-in-history", [i["symbol"] for i in summary["issues"]])
+
+
+class ExtrasTest(GradeTest.Base):
+    def test_failing_ci_costs_points_once_per_workflow(self):
+        _write(self.root, "a.py", "x = 1\n")
+        summary = grade.grade_target(self.root, jobs=1)["summary"]
+        before = summary["overall"]["score"]
+        runs = '[{"id":1,"name":"ci","result":"failure"},{"id":1,"name":"ci","result":"success"}]'
+        replies = [mock.Mock(returncode=0, stdout="main\n"), mock.Mock(returncode=0, stdout=runs)]
+        with mock.patch.object(grade_extras.subprocess, "run", side_effect=replies):
+            grade_extras.check_ci(summary, "o/r")
+        self.assertEqual(summary["issues"][0]["symbol"], "ci-failing")
+        self.assertLessEqual(summary["overall"]["score"], before)
+
+    def test_pinned_packages_from_lockfiles(self):
+        _write(self.root, "package-lock.json", '{"packages": {"": {}, "node_modules/a": {"version": "1.0.0"}}}')
+        _write(self.root, "requirements.txt", "django==2.0\nflask>=1\n")
+        self.assertEqual(grade_extras.pinned_packages(self.root), [("PyPI", "django", "2.0"), ("npm", "a", "1.0.0")])
+
+    def test_lookup_failure_is_a_warning(self):
+        _write(self.root, "a.py", "x = 1\n")
+        with mock.patch.object(grade_extras, "query_osv", side_effect=OSError("offline")):
+            result = grade.grade_target(self.root, jobs=1, vulns=True)
+        self.assertIn("offline", result["warnings"][0])
+        self.assertIsNotNone(result["summary"])
+
+
+class StaleTest(unittest.TestCase):
+    def test_old_repos_are_listed_apart(self):
+        old = dict(_sample("o/old", 40.0), last_commit="2019-01-01")
+        text = grade_report.render_stale([old, _sample("a/new", 80.0)])
+        self.assertIn("2019-01-01  o/old", text)
+        self.assertIn("1 active repos: 80.0", text)
+        self.assertEqual(grade_report.render_stale([_sample()]), "")
+
+
+class TrendTest(GradeTest.Base):
+    def test_records_and_charts_one_point_per_day(self):
+        path = os.path.join(self.root, "t.jsonl")
+        for score, day in ((50.0, 1), (55.0, 1), (70.0, 8)):
+            grade_trend.record([_sample("<a>", score)], path, today=datetime.date(2026, 1, day))
+        series = grade_trend.load(path)
+        self.assertEqual([s for _, s in series["<a>"]], [55.0, 70.0])
+        page = grade_trend.render_chart(series)
+        self.assertIn("&lt;a&gt;", page)
+        self.assertIn("+15.0", page)
 
 
 if __name__ == "__main__":

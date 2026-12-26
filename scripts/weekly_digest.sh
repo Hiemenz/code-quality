@@ -19,6 +19,7 @@ compare=()
 status=0
 PYTHONPATH="$here" python3 -m codequality grade --owner "$owner" --limit 500 --repo-jobs 4 \
   --cache "$state/cache" --digest "${compare[@]}" --save "$state/new.json" \
+  --trend-file "$state/trend.jsonl" --chart "$state/trend.html" \
   --output "$state/digest.txt" || status=$?
 [ -f "$state/new.json" ] || exit "$status"
 

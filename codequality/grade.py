@@ -17,8 +17,9 @@ import re
 import subprocess
 import tempfile
 import warnings
+from datetime import date
 
-from codequality import __version__, generated_code, practices, suppress
+from codequality import __version__, generated_code, grade_extras, practices, suppress
 from codequality.config import DEFAULT_CONFIG, Config
 from codequality.report import build_summary, render_badge
 from codequality.scanner import discover_files, scan_repo
@@ -266,7 +267,44 @@ def _cached_grade(root, jobs, exclude, cache, target):
     return summary
 
 
-def grade_target(target, ref=None, jobs=0, timeout=None, exclude=(), cache=None):
+def _last_commit_date(root):
+    try:
+        return _run(["git", "-C", root, "log", "-1", "--format=%cs"])
+    except GradeError:
+        return None
+
+
+def is_stale(result, today=None):
+    """No commit for two years."""
+    day = result.get("last_commit")
+    return bool(day) and ((today or date.today()) - date.fromisoformat(day)).days > 730
+
+
+def _extra_checks(result, root, history, vulns, ci_slug):
+    """The opt-in checks; a failed lookup is reported, not fatal."""
+    summary = result["summary"]
+    if not summary:
+        return result
+    wanted = [(history, "history", grade_extras.check_history, root),
+              (vulns, "vulnerabilities", grade_extras.check_vulnerabilities, root),
+              (ci_slug, "CI status", grade_extras.check_ci, ci_slug)]
+    for enabled, label, check, argument in wanted:
+        if not enabled:
+            continue
+        try:
+            check(summary, argument)
+        except Exception as e:  # network or git trouble mustn't lose the grade
+            result.setdefault("warnings", []).append(f"{label} check failed: {e}")
+    return result
+
+
+def _github_slug(target):
+    match = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", clone_url(target) or "")
+    return match.group(1) if match else None
+
+
+def grade_target(target, ref=None, jobs=0, timeout=None, exclude=(), cache=None,
+                 history=False, vulns=False, ci_status=False):
     """Grade one target. Returns a dict with `target`, `commit` and `summary`
     (None when the repo has no source files to grade).
     """
@@ -275,12 +313,15 @@ def grade_target(target, ref=None, jobs=0, timeout=None, exclude=(), cache=None)
         if ref:
             raise GradeError("--ref only applies to repos that get cloned")
         root = os.path.abspath(target)
-        return {"target": target, "commit": _head_sha(root), "summary": _grade_directory(root, jobs, exclude)}
+        result = {"target": target, "commit": _head_sha(root), "summary": _grade_directory(root, jobs, exclude),
+                  "last_commit": _last_commit_date(root)}
+        return _extra_checks(result, root, history, vulns, None)
 
     with tempfile.TemporaryDirectory(prefix="codequality-grade-") as tmp:
         root = os.path.join(tmp, "repo")
         # core.symlinks=false: a link in the repo can't pull in outside files.
-        _run(["git", "clone", "--quiet", "--depth", "1", "-c", "core.symlinks=false", "--", url, root], timeout)
+        depth = [] if history else ["--depth", "1"]
+        _run(["git", "clone", "--quiet", *depth, "-c", "core.symlinks=false", "--", url, root], timeout)
         if ref:
             if ref.startswith("-"):
                 raise GradeError(f"invalid ref: {ref}")
@@ -289,7 +330,9 @@ def grade_target(target, ref=None, jobs=0, timeout=None, exclude=(), cache=None)
         summary = _cached_grade(root, jobs, exclude, cache, target)
         if summary:
             summary["root"] = target
-        return {"target": target, "commit": _head_sha(root), "summary": summary}
+        result = {"target": target, "commit": _head_sha(root), "summary": summary,
+                  "last_commit": _last_commit_date(root)}
+        return _extra_checks(result, root, history, vulns, _github_slug(target) if ci_status else None)
 
 
 def rank(results, by="score"):
@@ -328,6 +371,9 @@ def points_lost(summary):
 
 _PRACTICE_STEPS = {
     "no-tests": ("Add a test file with real assertions", 30),
+    "secret-in-history": ("Revoke the keys left in git history", 30),
+    "ci-failing": ("Fix the failing CI run", 15),
+    "vulnerable-dependency": ("Upgrade the vulnerable dependencies", 25),
     "no-readme": ("Add a README", 20),
     "thin-readme": ("Expand the README", 10),
     "no-ci": ("Add a CI workflow", 15),

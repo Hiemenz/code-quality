@@ -1287,4 +1287,10 @@ failed to fetch; 1 if a `--fail-under`, `--min-grade`, `--require` or
 | `--badges DIR` | shields.io endpoint files |
 | `--min-grade`, `--require CAT=MIN` | Extra gates |
 | `--brief-files N` | Files per brief (default 15) |
+| `--why` | Show what to fix first (always shown for one repo) |
+| `--history` | Search up to 2000 commits for removed secrets (clones in full) |
+| `--ci-status` | Penalize a failing latest CI run (GitHub repos, needs `gh`) |
+| `--vulns` | Look up lockfile and exact pins in OSV; sends package names and versions |
+| `--trend-file FILE`, `--chart FILE` | Record scores and chart them |
+| `--digest` | Change summary for chat |
 | `--check-gaming` | Flag deletions, scanner config, new suppressions or generated markers in a checkout |

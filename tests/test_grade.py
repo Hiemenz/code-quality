@@ -2,6 +2,8 @@ import os
 import subprocess
 import tempfile
 import unittest
+import warnings
+from unittest import mock
 
 from codequality import cli, grade
 
@@ -22,11 +24,15 @@ def _git_repo(root):
         )
 
 
-class GradeTest(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = tmp.name
+
+
+class GradeTest(Base):
+    Base = Base
 
     def test_target_cannot_silence_findings_or_run_code(self):
         marker = os.path.join(self.root, "ran")
@@ -64,6 +70,15 @@ class GradeTest(unittest.TestCase):
     def test_failed_target_exits_2(self):
         out = os.path.join(self.root, "out.txt")
         self.assertEqual(cli.main(["grade", "nonsense", "-o", out]), 2)
+
+
+class SyntaxWarningsAreSilencedTest(GradeTest.Base):
+    def test_syntax_warnings_are_silenced(self):
+        _write(self.root, "a.py", 'P = "\\s"\n')
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            grade.grade_target(self.root, jobs=1)
+        self.assertEqual([w for w in seen if issubclass(w.category, SyntaxWarning)], [])
 
 
 if __name__ == "__main__":

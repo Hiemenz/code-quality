@@ -15,6 +15,7 @@ import os
 import re
 import subprocess
 import tempfile
+import warnings
 
 from codequality.config import DEFAULT_CONFIG, Config
 from codequality.report import build_summary
@@ -76,7 +77,10 @@ def _grade_directory(root, jobs):
     config = _fixed_config()
     if not discover_files(root, config.exclude, config.include_generic_languages):
         return None
-    file_metrics = scan_repo(root, config, jobs=jobs)
+    # The scanned code's own SyntaxWarnings are noise in the grader's output.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        file_metrics = scan_repo(root, config, jobs=jobs)
     if not sum(fm.loc for fm in file_metrics):
         return None
     summary = build_summary(file_metrics, compute_scores(file_metrics, config), "scan", root)

@@ -5,6 +5,7 @@ runs duplicate-block detection across the resulting set.
 
 import fnmatch
 import os
+import warnings
 
 from codequality import coverage_check, generated_code, git_utils, suppress, typecheck
 from codequality.analyzers import (
@@ -356,7 +357,9 @@ def _analyze_file_task(task):
     """Top-level (picklable) worker for the process pool: unpacks one
     analysis job and returns (rel_path, FileMetrics-or-None)."""
     root, rel_path, lang, config, only_lines = task
-    return rel_path, analyze_file(root, rel_path, lang, config, only_lines)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        return rel_path, analyze_file(root, rel_path, lang, config, only_lines)
 
 
 def _analyze_many(root, config, work_items, jobs):

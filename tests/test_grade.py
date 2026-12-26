@@ -364,5 +364,12 @@ class SecretReferenceTest(unittest.TestCase):
             self.assertFalse(secrets.is_reference(value, name), value)
 
 
+class TinyRepoTest(GradeTest.Base):
+    def test_a_few_findings_do_not_zero_a_tiny_repo(self):
+        _write(self.root, "a.py", "import os\nimport sys\n")
+        summary = grade.grade_target(self.root, jobs=1)["summary"]
+        self.assertGreater(summary["categories"]["style"]["score"], 80)
+
+
 if __name__ == "__main__":
     unittest.main()

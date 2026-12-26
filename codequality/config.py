@@ -109,6 +109,9 @@ DEFAULT_CONFIG = {
     "include_generated": False,
     # Inline `codequality: ignore` comments. `grade` turns this off.
     "honor_suppressions": True,
+    # Smallest line count style/correctness densities are measured over, so a
+    # few findings in a tiny repo don't zero a category. `grade` raises it.
+    "density_floor_loc": 0,
     # External steps (format/lint/test/benchmark/...) that `codequality
     # pipeline` runs before folding its own scan in as one more step --
     # see PipelineStep and codequality/pipeline.py. Empty by default: this
@@ -173,6 +176,7 @@ class Config:
         self.test_command = merged["test_command"]
         self.include_generated = merged["include_generated"]
         self.honor_suppressions = merged["honor_suppressions"]
+        self.density_floor_loc = merged["density_floor_loc"]
         self.pipeline_steps = [PipelineStep(s) for s in merged["pipeline"]["steps"]]
         self.architecture_layers = merged["architecture"]["layers"]
         self.duplication_index = merged["duplication_index"]

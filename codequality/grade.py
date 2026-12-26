@@ -27,7 +27,7 @@ from codequality.scorer import CategoryResult, compute_scores, grade as letter_f
 _SLUG_RE = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
 _URL_RE = re.compile(r"^(https://|ssh://|file://|git@)")
 _MAX_BRIEF_FILES = 15
-_PROFILE = 2  # bump whenever `grade` scores differently
+_PROFILE = 3  # bump whenever `grade` scores differently
 _MAX_ISSUES_PER_FILE = 10
 _SEVERITY_RANK = {"error": 0, "warn": 1, "info": 2}
 
@@ -152,6 +152,7 @@ def _fixed_config(exclude=()):
     return Config({
         "weights": dict(DEFAULT_CONFIG["weights"], coverage=0),
         "honor_suppressions": False,
+        "density_floor_loc": 300,
         "exclude": list(exclude),
     })
 

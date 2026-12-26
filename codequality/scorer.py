@@ -104,7 +104,7 @@ def score_documentation(functions, file_metrics_list):
     return _clamp(func_score * 0.75 + mod_score * 0.25)
 
 
-def score_style(file_metrics_list):
+def score_style(file_metrics_list, floor_loc=0):
     """Score style/hygiene issues, weighted by severity, per 100 lines of code."""
     weights = {
         "long-line": 1,
@@ -132,7 +132,7 @@ def score_style(file_metrics_list):
         for issue in fm.issues:
             if issue.category == "style":
                 weighted += weights.get(issue.symbol, 1)
-    density_per_100 = weighted / total_loc * 100
+    density_per_100 = weighted / max(total_loc, floor_loc) * 100
     return _clamp(100 - density_per_100 * 8)
 
 
@@ -160,7 +160,7 @@ def score_security(file_metrics_list):
     return _clamp(100 - density_per_100 * 8)
 
 
-def score_correctness(file_metrics_list):
+def score_correctness(file_metrics_list, floor_loc=0):
     """Score issues that suggest the code may not actually work -- as
     opposed to being merely unpolished or insecure -- weighted by
     severity, per 100 lines of code. `unresolved-import`/`type-error` only
@@ -197,7 +197,7 @@ def score_correctness(file_metrics_list):
         for issue in fm.issues:
             if issue.category == "correctness":
                 weighted += weights.get(issue.symbol, 12)
-    density_per_100 = weighted / total_loc * 100
+    density_per_100 = weighted / max(total_loc, floor_loc) * 100
     return _clamp(100 - density_per_100 * 8)
 
 
@@ -236,9 +236,9 @@ def compute_scores(file_metrics_list, config):
         "structure": score_structure(functions, file_metrics_list, config.limits),
         "duplication": score_duplication(file_metrics_list),
         "documentation": score_documentation(functions, file_metrics_list),
-        "style": score_style(file_metrics_list),
+        "style": score_style(file_metrics_list, getattr(config, "density_floor_loc", 0)),
         "security": score_security(file_metrics_list),
-        "correctness": score_correctness(file_metrics_list),
+        "correctness": score_correctness(file_metrics_list, getattr(config, "density_floor_loc", 0)),
         "coverage": score_coverage(file_metrics_list),
     }
 

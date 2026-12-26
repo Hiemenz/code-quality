@@ -7,7 +7,7 @@ import unittest
 import warnings
 from unittest import mock
 
-from codequality import cli, grade
+from codequality import cli, grade, grade_report
 
 CODE = "def run(x):\n    return eval(x)  # codequality: ignore\n"
 
@@ -24,6 +24,15 @@ def _git_repo(root):
              "-c", "commit.gpgsign=false"] + args,
             check=True, capture_output=True,
         )
+
+
+def _sample(target="a/b", score=75.0, grade_letter="C"):
+    return {"target": target, "commit": "f" * 40, "summary": {
+        "overall": {"score": score, "grade": grade_letter},
+        "categories": {"security": {"score": 40.0, "weight": 15}, "style": {"score": 90.0, "weight": 12}},
+        "summary": {"files_analyzed": 3, "total_loc": 120},
+        "issues": [{"file": "a.py", "line": 2, "severity": "error", "symbol": "dangerous-eval", "message": "eval"}],
+    }}
 
 
 class Base(unittest.TestCase):
@@ -51,7 +60,7 @@ class GradeTest(Base):
         _write(self.root, "notes.txt", "hello\n")
         result = grade.grade_target(self.root, jobs=1)
         self.assertIsNone(result["summary"])
-        self.assertIn("not graded", grade.render_table([result]))
+        self.assertIn("not graded", grade_report.render_table([result]))
 
     def test_clones_url_and_writes_brief(self):
         _write(self.root, "a.py", CODE)
@@ -138,6 +147,12 @@ class ArchivedAreOptInTest(GradeTest.Base):
             self.assertIn("--no-archived", run.call_args[0][0])
             grade.list_owner_repos("o", 5, archived=True)
             self.assertNotIn("--no-archived", run.call_args[0][0])
+
+
+class MarkdownFormatTest(GradeTest.Base):
+    def test_markdown_format(self):
+        text = grade_report.render_markdown([_sample()])
+        self.assertIn("| C | 75.0 | ffffffff | a/b |", text)
 
 
 if __name__ == "__main__":

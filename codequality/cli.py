@@ -8,7 +8,7 @@ from codequality import (
     commit_lint, compliance,
     complexity_coverage_risk, complexity_regression_diff, complexity_trend, config_drift, config_validate, conventions,
     dead_code_confidence,
-    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, grade, hallucination_metrics,
+    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, grade, grade_report, hallucination_metrics,
     history_secrets, hotspots, large_files, migration_check, mutation, orphaned_config, ownership, pipeline,
     pr_comment, project_init, property_scaffold, report_compare, suppression_debt, todo_age,
 )
@@ -94,7 +94,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--include-forks", action="store_true", help="With --owner, grade forks too")
     p.add_argument("--include-archived", action="store_true", help="With --owner, grade archived repos too")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
-    p.add_argument("--format", choices=["text", "json"], default="text")
+    p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
     p.add_argument("--fail-under", type=float, default=None, help="Exit 1 if any graded repo scores below this")
     p.add_argument("--jobs", "-j", type=int, default=0, metavar="N", help="Parallel processes (default: one per CPU)")
@@ -1095,7 +1095,7 @@ def cmd_grade(args):
             print(f"[{number}/{len(targets)}] {target}", file=sys.stderr)
         graded.append(_grade_one(target, args))
     results = grade.rank(graded)
-    _emit(json.dumps(results, indent=2) if args.format == "json" else grade.render_table(results), args.output)
+    _emit(grade_report.RENDERERS[args.format](results), args.output)
     if args.brief:
         for path in grade.write_briefs(results, args.brief):
             print(f"wrote {path}", file=sys.stderr)

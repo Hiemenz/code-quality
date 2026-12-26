@@ -130,5 +130,15 @@ class CountsMustBePositiveTest(Base):
                 cli.build_parser().parse_args(["grade", "a/b", flag, "-1"])
 
 
+class TruncatedOwnerListWarnsTest(Base):
+    def test_truncated_owner_list_warns(self):
+        err = io.StringIO()
+        with mock.patch.object(grade, "list_owner_repos", return_value=["o/a", "o/b"]), \
+             mock.patch.object(grade, "grade_target", side_effect=lambda t, **kw: {"target": t, "summary": None}), \
+             contextlib.redirect_stderr(err):
+            cli.main(["grade", "--owner", "o", "--limit", "2", "-o", self.path("o")])
+        self.assertIn("--limit", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

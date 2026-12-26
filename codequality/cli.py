@@ -1164,8 +1164,11 @@ def _grade_targets(args):
     if args.targets_file:
         targets += grade.read_targets(args.targets_file)
     if args.owner:
-        targets += grade.list_owner_repos(args.owner, args.limit, forks=args.include_forks,
-                                         archived=args.include_archived)
+        listed = grade.list_owner_repos(args.owner, args.limit, forks=args.include_forks,
+                                        archived=args.include_archived)
+        if len(listed) >= args.limit:
+            print(f"warning: stopped at --limit {args.limit}; {args.owner} may have more repos", file=sys.stderr)
+        targets += listed
     return list(dict.fromkeys(targets))
 
 

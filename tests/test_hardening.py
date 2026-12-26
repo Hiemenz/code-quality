@@ -240,5 +240,17 @@ class BadgeGoesBelowUnderlinedTitleTest(Base):
             self.assertTrue(f.read().startswith("Demo\n====\n\n![code quality]"))
 
 
+class BadgeKeepsWindowsLineEndingsTest(Base):
+    def test_badge_keeps_windows_line_endings(self):
+        with open(self.path("README.md"), "wb") as f:
+            f.write(b"# Demo\r\n\r\ntext\r\n")
+        _git_repo(self.root)
+        self.git("remote", "add", "origin", "https://github.com/o/r.git")
+        grade_setup.setup(self.root)
+        with open(self.path("README.md"), "rb") as f:
+            data = f.read()
+        self.assertEqual(data.count(b"\n"), data.count(b"\r\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

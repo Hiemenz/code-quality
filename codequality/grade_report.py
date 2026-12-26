@@ -5,7 +5,7 @@ import html
 import io
 import json
 
-from codequality.grade import next_steps
+from codequality.grade import is_stale, next_steps
 
 
 def weakest_category(summary):
@@ -47,6 +47,19 @@ def render_next_steps(results):
         if steps:
             lines.append(f"\nNext for {r['target']}:")
             lines += [f"  +{points:<5} {advice}" for points, advice in steps]
+    return "\n".join(lines)
+
+
+def render_stale(results):
+    """Repos nobody has touched in two years, as archive candidates."""
+    stale = [r for r in results if r.get("summary") and is_stale(r)]
+    if not stale:
+        return ""
+    active = [r["summary"]["overall"]["score"] for r in results if r.get("summary") and not is_stale(r)]
+    lines = [f"\nNo commits in 2+ years ({len(stale)}); consider archiving:"]
+    lines += [f"  {r['last_commit']}  {r['target']}" for r in sorted(stale, key=lambda r: r["last_commit"])]
+    if active:
+        lines.append(f"Average of the {len(active)} active repos: {sum(active) / len(active):.1f}")
     return "\n".join(lines)
 
 

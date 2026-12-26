@@ -1118,6 +1118,7 @@ def _grade_outputs(results, previous, args):
     if args.format == "text":
         if args.why or len(results) == 1:
             text += "\n" + grade_report.render_next_steps(results)
+        text += grade_report.render_stale(results) and "\n" + grade_report.render_stale(results)
         if args.top > 0:
             text += "\n" + grade_report.render_top_findings(results, args.top)
         if previous is not None:

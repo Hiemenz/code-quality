@@ -17,6 +17,7 @@ import re
 import subprocess
 import tempfile
 import warnings
+from datetime import date
 
 from codequality import __version__, generated_code, grade_extras, practices, suppress
 from codequality.config import DEFAULT_CONFIG, Config
@@ -266,6 +267,19 @@ def _cached_grade(root, jobs, exclude, cache, target):
     return summary
 
 
+def _last_commit_date(root):
+    try:
+        return _run(["git", "-C", root, "log", "-1", "--format=%cs"])
+    except GradeError:
+        return None
+
+
+def is_stale(result, today=None):
+    """No commit for two years."""
+    day = result.get("last_commit")
+    return bool(day) and ((today or date.today()) - date.fromisoformat(day)).days > 730
+
+
 def _extra_checks(result, root, history, vulns, ci_slug):
     """The opt-in checks; a failed lookup is reported, not fatal."""
     summary = result["summary"]
@@ -299,7 +313,8 @@ def grade_target(target, ref=None, jobs=0, timeout=None, exclude=(), cache=None,
         if ref:
             raise GradeError("--ref only applies to repos that get cloned")
         root = os.path.abspath(target)
-        result = {"target": target, "commit": _head_sha(root), "summary": _grade_directory(root, jobs, exclude)}
+        result = {"target": target, "commit": _head_sha(root), "summary": _grade_directory(root, jobs, exclude),
+                  "last_commit": _last_commit_date(root)}
         return _extra_checks(result, root, history, vulns, None)
 
     with tempfile.TemporaryDirectory(prefix="codequality-grade-") as tmp:
@@ -315,7 +330,8 @@ def grade_target(target, ref=None, jobs=0, timeout=None, exclude=(), cache=None,
         summary = _cached_grade(root, jobs, exclude, cache, target)
         if summary:
             summary["root"] = target
-        result = {"target": target, "commit": _head_sha(root), "summary": summary}
+        result = {"target": target, "commit": _head_sha(root), "summary": summary,
+                  "last_commit": _last_commit_date(root)}
         return _extra_checks(result, root, history, vulns, _github_slug(target) if ci_status else None)
 
 

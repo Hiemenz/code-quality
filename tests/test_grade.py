@@ -453,5 +453,14 @@ class ExtrasTest(GradeTest.Base):
         self.assertIsNotNone(result["summary"])
 
 
+class StaleTest(unittest.TestCase):
+    def test_old_repos_are_listed_apart(self):
+        old = dict(_sample("o/old", 40.0), last_commit="2019-01-01")
+        text = grade_report.render_stale([old, _sample("a/new", 80.0)])
+        self.assertIn("2019-01-01  o/old", text)
+        self.assertIn("1 active repos: 80.0", text)
+        self.assertEqual(grade_report.render_stale([_sample()]), "")
+
+
 if __name__ == "__main__":
     unittest.main()

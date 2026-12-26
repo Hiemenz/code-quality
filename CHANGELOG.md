@@ -29,6 +29,12 @@ project follows semantic versioning.
 
 ### Fixed
 
+- `grade` hardening: credentials in clone URLs and control characters in file
+  names are not printed; `--history` keeps full history with `--ref`;
+  `--check-gaming` handles staged files and can check commits
+  (`--gaming-base`); fewer false practice findings (public certificates,
+  dependency-free manifests, Rust tests); one failed worker, cache or output
+  folder no longer loses a run.
 - `history-secrets` now finds names such as `consumer_secret` and
   `access_token`, and survives non-UTF-8 diffs.
 - Plain URLs, file names and header names are no longer reported as

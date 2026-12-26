@@ -1,3 +1,5 @@
+import contextlib
+import io
 import os
 import subprocess
 import tempfile
@@ -95,6 +97,15 @@ class DuplicateTargetsGradedOnceTest(GradeTest.Base):
         with mock.patch.object(grade, "grade_target", return_value={"target": "a/b", "summary": None}) as fake:
             cli.main(["grade", "a/b", "a/b", "-o", os.path.join(self.root, "o")])
         self.assertEqual(fake.call_count, 1)
+
+
+class ProgressGoesToStderrTest(GradeTest.Base):
+    def test_progress_goes_to_stderr(self):
+        err = io.StringIO()
+        with mock.patch.object(grade, "grade_target", side_effect=lambda t, **kw: {"target": t, "summary": None}):
+            with contextlib.redirect_stderr(err):
+                cli.main(["grade", "a/b", "c/d", "-o", os.path.join(self.root, "o")])
+        self.assertIn("[2/2] c/d", err.getvalue())
 
 
 if __name__ == "__main__":

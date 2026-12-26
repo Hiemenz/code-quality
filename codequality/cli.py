@@ -1078,7 +1078,12 @@ def cmd_grade(args):
         return 2
 
     targets = list(dict.fromkeys(targets))
-    results = grade.rank([_grade_one(t, args) for t in targets])
+    graded = []
+    for number, target in enumerate(targets, start=1):
+        if len(targets) > 1:
+            print(f"[{number}/{len(targets)}] {target}", file=sys.stderr)
+        graded.append(_grade_one(target, args))
+    results = grade.rank(graded)
     _emit(json.dumps(results, indent=2) if args.format == "json" else grade.render_table(results), args.output)
     if args.brief:
         for path in grade.write_briefs(results, args.brief):

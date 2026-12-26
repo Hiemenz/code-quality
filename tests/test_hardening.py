@@ -252,5 +252,15 @@ class BadgeKeepsWindowsLineEndingsTest(Base):
         self.assertEqual(data.count(b"\n"), data.count(b"\r\n"))
 
 
+class OtherReadmeFormatIsLeftAloneTest(Base):
+    def test_other_readme_format_is_left_alone(self):
+        _write(self.root, "README.rst", "Demo\n====\n")
+        _git_repo(self.root)
+        self.git("remote", "add", "origin", "https://github.com/o/r.git")
+        changed = grade_setup.setup(self.root)
+        self.assertFalse(os.path.exists(self.path("README.md")))
+        self.assertEqual(changed, [grade_setup.WORKFLOW_PATH])
+
+
 if __name__ == "__main__":
     unittest.main()

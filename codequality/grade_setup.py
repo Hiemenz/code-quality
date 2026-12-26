@@ -89,6 +89,8 @@ def _add_badge(root, line):
     """Put `line` under the README's first heading; returns the file name."""
     name = next((n for n in sorted(os.listdir(root)) if n.lower() == "readme.md"), "README.md")
     path = os.path.join(root, name)
+    if not os.path.exists(path) and any(n.lower().startswith("readme") for n in os.listdir(root)):
+        return None  # another README format; the badge syntax here is Markdown
     lines = []
     if os.path.exists(path):
         with open(path, encoding="utf-8", newline="") as f:

@@ -264,5 +264,12 @@ class ParallelReposTest(GradeTest.Base):
             self.assertEqual(len(f.read().strip().splitlines()), 3)
 
 
+class BriefFileLimitTest(GradeTest.Base):
+    def test_brief_file_limit(self):
+        result = _sample()
+        result["summary"]["issues"].append(dict(result["summary"]["issues"][0], file="b.py"))
+        self.assertIn("1 more files", grade.render_brief(result, max_files=1))
+
+
 if __name__ == "__main__":
     unittest.main()

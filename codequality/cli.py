@@ -105,6 +105,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--badges", metavar="DIR", help="Write a shields.io endpoint JSON file per graded repo")
     p.add_argument("--cache", metavar="DIR", help="Reuse a cloned repo result while its commit is unchanged")
     p.add_argument("--repo-jobs", type=int, default=1, metavar="N", help="Grade N repos at once (each then uses one process)")
+    p.add_argument("--brief-files", type=int, default=15, metavar="N", help="Files listed in each brief (default: 15)")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1138,7 +1139,7 @@ def cmd_grade(args):
     if args.badges:
         grade.write_badges(results, args.badges)
     if args.brief:
-        for path in grade.write_briefs(results, args.brief):
+        for path in grade.write_briefs(results, args.brief, args.brief_files):
             print(f"wrote {path}", file=sys.stderr)
     failures = grade.unmet(results, args.require)
     for message in failures:

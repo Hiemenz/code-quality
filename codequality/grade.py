@@ -230,7 +230,7 @@ def _issues_by_file(issues):
     return sorted(by_file.items(), key=key)
 
 
-def render_brief(result):
+def render_brief(result, max_files=_MAX_BRIEF_FILES):
     """Markdown work order for improving one graded repo."""
     summary = result["summary"]
     overall = summary["overall"]
@@ -255,7 +255,7 @@ def render_brief(result):
     lines += [f"- {name}: {cat['score']}/100" for name, cat in weakest[:3]]
     lines += ["", "## Findings, worst files first"]
     files = _issues_by_file(summary["issues"])
-    for path, issues in files[:_MAX_BRIEF_FILES]:
+    for path, issues in files[:max_files]:
         lines += ["", f"### {path}", ""]
         lines += [
             f"- line {i['line']} [{i['severity']}] {i['symbol']}: {i['message']}"
@@ -263,8 +263,8 @@ def render_brief(result):
         ]
         if len(issues) > _MAX_ISSUES_PER_FILE:
             lines.append(f"- ...and {len(issues) - _MAX_ISSUES_PER_FILE} more")
-    if len(files) > _MAX_BRIEF_FILES:
-        lines += ["", f"{len(files) - _MAX_BRIEF_FILES} more files have findings."]
+    if len(files) > max_files:
+        lines += ["", f"{len(files) - max_files} more files have findings."]
     return "\n".join(lines) + "\n"
 
 
@@ -285,7 +285,7 @@ def write_badges(results, directory):
     return paths
 
 
-def write_briefs(results, directory):
+def write_briefs(results, directory, max_files=_MAX_BRIEF_FILES):
     """Write one brief per graded target into `directory`; returns the paths."""
     os.makedirs(directory, exist_ok=True)
     paths = []
@@ -294,6 +294,6 @@ def write_briefs(results, directory):
             continue
         path = os.path.join(directory, f"{_file_stem(r['target'])}.md")
         with open(path, "w", encoding="utf-8") as f:
-            f.write(render_brief(r))
+            f.write(render_brief(r, max_files))
         paths.append(path)
     return paths

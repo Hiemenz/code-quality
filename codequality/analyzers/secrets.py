@@ -41,6 +41,24 @@ SECRET_PLACEHOLDER_RE = re.compile(
 )
 
 
+# A constant naming where a secret lives, not the secret itself.
+_POINTER_NAME_RE = re.compile(r"_(url|uri|endpoint|file|filename|path|dir|header|env|env_var|field|param)$", re.IGNORECASE)
+_URL_RE = re.compile(r"^https?://[^@?#\s]*$", re.IGNORECASE)
+_FILE_RE = re.compile(r"^[\w./~-]*\.(json|ya?ml|toml|txt|ini|cfg|env|db|pickle|pkl|cache)$", re.IGNORECASE)
+# A long mixed segment in a URL (webhook paths) is itself a credential.
+_OPAQUE_RE = re.compile(r"(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}")
+
+
+def is_reference(value, name=""):
+    """True for plain URLs, file names and header/env-var names."""
+    value = value.strip()
+    if _OPAQUE_RE.search(value):
+        return False
+    if _URL_RE.match(value) or _FILE_RE.match(value):
+        return True
+    return bool(_POINTER_NAME_RE.search(name)) and len(value) < 40
+
+
 def is_placeholder(value):
     """True if `value` is an obvious non-secret placeholder rather than a
     real-looking secret -- the shared gate applied after a name/assignment

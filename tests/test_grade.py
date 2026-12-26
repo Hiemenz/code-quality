@@ -8,7 +8,8 @@ import unittest
 import warnings
 from unittest import mock
 
-from codequality import cli, grade, grade_report, practices
+from codequality import cli, grade, grade_report, grade_setup, practices
+from codequality.analyzers import secrets
 
 CODE = "def run(x):\n    return eval(x)  # codequality: ignore\n"
 
@@ -350,6 +351,17 @@ class PracticesTest(Base):
         result = grade.grade_target(self.root, jobs=1)
         self.assertLess(result["summary"]["overall"]["score"], 90)
         self.assertIn("## Repo practices", grade.render_brief(result))
+
+
+class SecretReferenceTest(unittest.TestCase):
+    def test_pointers_are_not_secrets_but_keys_are(self):
+        for value, name in [("https://a.example.com/oauth/token", "TOKEN_URL"), (".cache/token.json", "TOKEN_FILE"),
+                            ("X-Auth-Token", "TOKEN_HEADER")]:
+            self.assertTrue(secrets.is_reference(value, name), name)
+        opaque = "a1b2c3d4e5" * 3
+        for value, name in [(opaque, "access_token"), ("https://hooks.example.com/services/" + opaque, "token_url"),
+                            ("https://user:pw@example.com", "password"), ("hunter2hunter2", "password")]:
+            self.assertFalse(secrets.is_reference(value, name), value)
 
 
 if __name__ == "__main__":

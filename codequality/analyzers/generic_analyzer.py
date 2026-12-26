@@ -12,7 +12,7 @@ import re
 
 from codequality.analyzers.base import FileMetrics, FunctionMetrics, Issue
 from codequality.analyzers.placeholder_code import PLACEHOLDER_COMMENT_RE
-from codequality.analyzers.secrets import SECRET_ASSIGN_RE, is_placeholder
+from codequality.analyzers.secrets import SECRET_ASSIGN_RE, is_placeholder, is_reference
 
 TODO_RE = re.compile(r"(//|#|/\*)\s*(TODO|FIXME|XXX|HACK)\b", re.IGNORECASE)
 
@@ -67,7 +67,7 @@ def _security_line_issues(path, i, stripped):
             Issue(path, i, "security", "warn", "dangerous-eval", "Use of eval()/exec() can execute arbitrary code")
         )
     m = SECRET_ASSIGN_RE.search(stripped)
-    if m and not is_placeholder(m.group(3)):
+    if m and not is_placeholder(m.group(3)) and not is_reference(m.group(3)):
         issues.append(
             Issue(path, i, "security", "error", "hardcoded-secret", f"'{m.group(1)}' looks like a hardcoded secret")
         )

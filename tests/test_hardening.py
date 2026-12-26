@@ -230,5 +230,15 @@ class OtherCiSystemsCountTest(Base):
             os.remove(self.path(name))
 
 
+class BadgeGoesBelowUnderlinedTitleTest(Base):
+    def test_badge_goes_below_underlined_title(self):
+        _write(self.root, "README.md", "Demo\n====\n\ntext\n")
+        _git_repo(self.root)
+        self.git("remote", "add", "origin", "https://github.com/o/r.git")
+        grade_setup.setup(self.root)
+        with open(self.path("README.md"), encoding="utf-8") as f:
+            self.assertTrue(f.read().startswith("Demo\n====\n\n![code quality]"))
+
+
 if __name__ == "__main__":
     unittest.main()

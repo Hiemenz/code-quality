@@ -95,7 +95,9 @@ def _add_badge(root, line):
             lines = f.read().splitlines(keepends=True)
     if any(line in existing for existing in lines):
         return None
-    at = 1 if lines and lines[0].startswith("#") else 0
+    title = lines[0].lstrip("\ufeff") if lines else ""
+    underlined = len(lines) > 1 and set(lines[1].strip()) in ({"="}, {"-"})
+    at = 2 if underlined else 1 if title.startswith("#") else 0
     lines[at:at] = [("\n" if at else "") + line + "\n\n"]
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write("".join(lines))

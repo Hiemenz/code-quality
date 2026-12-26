@@ -401,5 +401,19 @@ class SetupGradeTest(GradeTest.Base):
         self.assertEqual(grade_setup.setup(self.root, force=True), [grade_setup.WORKFLOW_PATH])
 
 
+class DigestTest(unittest.TestCase):
+    def test_reports_moves_and_new_secrets(self):
+        new = _sample(score=60.0)
+        new["summary"]["issues"].append({"file": "k.py", "symbol": "hardcoded-secret"})
+        text = grade_report.render_digest([new], {"a/b": _sample(score=75.0)})
+        self.assertIn("Worse:\n  -15.0 a/b", text)
+        self.assertIn("a/b: k.py", text)
+        self.assertIn("First run. 1 repos", grade_report.render_digest([new], None))
+
+    def test_script_parses(self):
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "weekly_digest.sh")
+        self.assertEqual(subprocess.run(["bash", "-n", script]).returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

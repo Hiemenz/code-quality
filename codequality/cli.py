@@ -126,6 +126,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--brief-files", type=int, default=15, metavar="N", help="Files listed in each brief (default: 15)")
     p.add_argument("--check-gaming", action="store_true", help="For local checkouts: exit 1 if uncommitted changes game the score")
     p.add_argument("--why", action="store_true", help="Show what to fix first (always shown for one repo)")
+    p.add_argument("--digest", action="store_true", help="Short change summary for chat (use with --compare)")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1119,6 +1120,8 @@ def _grade_outputs(results, previous, args):
             text += "\n\n" + grade_report.render_changes(results, previous)
     if args.format == "markdown" and previous is not None:
         text += "\n\n```\n" + grade_report.render_changes(results, previous) + "\n```"
+    if args.digest:
+        text = grade_report.render_digest(results, previous)
     _emit(text, args.output)
     if args.save:
         grade.save_results(results, args.save)

@@ -120,6 +120,50 @@ def render_changes(results, previous):
     return "\n".join(lines)
 
 
+_SECRET_SYMBOLS = ("hardcoded-secret", "committed-secret-file")
+
+
+def _secrets_by_file(result):
+    """Secret finding counts per file; counts survive line numbers moving."""
+    counts = {}
+    for issue in ((result or {}).get("summary") or {}).get("issues", []):
+        if issue["symbol"] in _SECRET_SYMBOLS:
+            counts[issue["file"]] = counts.get(issue["file"], 0) + 1
+    return counts
+
+
+def render_digest(results, previous):
+    """Short summary for a chat channel: what moved and any new secrets."""
+    graded = [r for r in results if r.get("summary")]
+    if not graded:
+        return "Code quality digest: nothing to grade."
+    average = sum(r["summary"]["overall"]["score"] for r in graded) / len(graded)
+    lines = [f"Code quality digest: {len(graded)} repos, average {average:.1f}"]
+    moves, leaks = [], []
+    for r in graded:
+        old = (previous or {}).get(r["target"])
+        if old and old.get("summary"):
+            change = r["summary"]["overall"]["score"] - old["summary"]["overall"]["score"]
+            if abs(change) >= 0.5:
+                moves.append((change, r["target"]))
+        before = _secrets_by_file(old)
+        # Without a baseline nothing is "new"; the first run just counts them.
+        if previous:
+            leaks += [f"{r['target']}: {path}" for path, n in _secrets_by_file(r).items() if n > before.get(path, 0)]
+    if previous is None:
+        flagged = sum(bool(_secrets_by_file(r)) for r in graded)
+        lines.append(f"First run. {flagged} repos have possible secrets.")
+    if leaks:
+        lines += ["New possible secrets:"] + [f"  {leak}" for leak in leaks[:10]]
+    for title, chosen in (("Better", sorted((m for m in moves if m[0] > 0), reverse=True)),
+                          ("Worse", sorted(m for m in moves if m[0] < 0))):
+        if chosen:
+            lines += [f"{title}:"] + [f"  {change:+.1f} {target}" for change, target in chosen[:5]]
+    lines += ["Lowest:"] + [f"  {r['summary']['overall']['score']} {r['target']}" for r in
+                            sorted(graded, key=lambda r: r["summary"]["overall"]["score"])[:3]]
+    return "\n".join(lines)
+
+
 RENDERERS = {
     "html": render_html,
     "csv": render_csv,

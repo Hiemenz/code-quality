@@ -198,5 +198,13 @@ class TimedOutCiCountsAsFailingTest(Base):
             self.assertEqual(len(summary["issues"]), 1, result)
 
 
+class PublicCertificateIsNotASecretTest(Base):
+    def test_public_certificate_is_not_a_secret(self):
+        _write(self.root, "ca.pem", "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n")
+        self.assertNotIn("committed-secret-file", {i.symbol for i in practices.check(self.root)[1]})
+        _write(self.root, "key.pem", "-----BEGIN RSA PRIVATE KEY-----\nabc\n")
+        self.assertIn("committed-secret-file", {i.symbol for i in practices.check(self.root)[1]})
+
+
 if __name__ == "__main__":
     unittest.main()

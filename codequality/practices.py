@@ -82,7 +82,10 @@ def _missing_basics(root, files):
 
 def _committed_problems(root, files):
     """Things that are tracked but shouldn't be, or lack a companion."""
-    secrets = [p for p in files if _SECRET_NAME_RE.match(os.path.basename(p))]
+    secrets = [
+        p for p in files if _SECRET_NAME_RE.match(os.path.basename(p))
+        and (not p.endswith(".pem") or "PRIVATE KEY" in _read(root, p))
+    ]
     if secrets:
         yield "committed-secret-file", 40, "error", secrets[0], f"{len(secrets)} secret-looking file(s) are tracked"
     artifacts = [p for p in files if _ARTIFACT_DIRS & set(p.split("/")[:-1])]

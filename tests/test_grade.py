@@ -241,5 +241,16 @@ class BadgesTest(GradeTest.Base):
             self.assertIn("75.0 (C)", f.read())
 
 
+class CacheSkipsRescanTest(GradeTest.Base):
+    def test_cache_skips_rescan(self):
+        _write(self.root, "a.py", CODE)
+        _git_repo(self.root)
+        with tempfile.TemporaryDirectory() as cache:
+            first = grade.grade_target(f"file://{self.root}", jobs=1, cache=cache)
+            with mock.patch.object(grade, "scan_repo", side_effect=AssertionError("rescanned")):
+                again = grade.grade_target(f"file://{self.root}", jobs=1, cache=cache)
+        self.assertEqual(first["summary"]["overall"], again["summary"]["overall"])
+
+
 if __name__ == "__main__":
     unittest.main()

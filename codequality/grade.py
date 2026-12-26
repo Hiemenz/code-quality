@@ -10,6 +10,7 @@ is left out of the average instead of counting as 100.
 Cloning (and `--owner`, via `gh`) uses the network; scoring does not.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -17,6 +18,7 @@ import subprocess
 import tempfile
 import warnings
 
+from codequality import __version__
 from codequality.config import DEFAULT_CONFIG, Config
 from codequality.report import build_summary, render_badge
 from codequality.scanner import discover_files, scan_repo
@@ -154,7 +156,29 @@ def _head_sha(root):
         return None
 
 
-def grade_target(target, ref=None, jobs=0, timeout=None, exclude=()):
+def _cache_path(directory, target, commit, exclude):
+    key = json.dumps([target, commit, __version__, sorted(exclude)])
+    return os.path.join(directory, hashlib.sha256(key.encode()).hexdigest() + ".json")
+
+
+def _cached_grade(root, jobs, exclude, cache, target):
+    """`_grade_directory` for a clean clone, memoized in `cache` by commit."""
+    if not cache:
+        return _grade_directory(root, jobs, exclude)
+    path = _cache_path(cache, target, _head_sha(root), exclude)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        pass
+    summary = _grade_directory(root, jobs, exclude)
+    os.makedirs(cache, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(summary, f)
+    return summary
+
+
+def grade_target(target, ref=None, jobs=0, timeout=None, exclude=(), cache=None):
     """Grade one target. Returns a dict with `target`, `commit` and `summary`
     (None when the repo has no source files to grade).
     """
@@ -174,7 +198,7 @@ def grade_target(target, ref=None, jobs=0, timeout=None, exclude=()):
                 raise GradeError(f"invalid ref: {ref}")
             _run(["git", "-C", root, "fetch", "--quiet", "--depth", "1", "origin", ref], timeout)
             _run(["git", "-C", root, "checkout", "--quiet", "FETCH_HEAD"])
-        summary = _grade_directory(root, jobs, exclude)
+        summary = _cached_grade(root, jobs, exclude, cache, target)
         if summary:
             summary["root"] = target
         return {"target": target, "commit": _head_sha(root), "summary": summary}

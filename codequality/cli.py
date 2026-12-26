@@ -102,6 +102,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--save", metavar="FILE", help="Also save full JSON results, for a later --compare")
     p.add_argument("--compare", metavar="FILE", help="Show the score change since a --save file")
     p.add_argument("--badges", metavar="DIR", help="Write a shields.io endpoint JSON file per graded repo")
+    p.add_argument("--cache", metavar="DIR", help="Reuse a cloned repo result while its commit is unchanged")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1065,7 +1066,7 @@ def cmd_scan(args):
 def _grade_one(target, args):
     try:
         return grade.grade_target(target, ref=args.ref, jobs=args.jobs, timeout=args.timeout,
-                                  exclude=args.exclude)
+                                  exclude=args.exclude, cache=args.cache)
     except Exception as e:  # one broken repo must not abort the whole batch
         error = str(e) if isinstance(e, grade.GradeError) else f"{type(e).__name__}: {e}"
         return {"target": target, "commit": None, "summary": None, "error": error}

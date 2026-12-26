@@ -172,5 +172,10 @@ class TableShowsWeakestCategoryTest(GradeTest.Base):
         self.assertIn("security 40", grade_report.render_table([_sample()]))
 
 
+class SingleResultShowsSizeTest(GradeTest.Base):
+    def test_single_result_shows_size(self):
+        self.assertIn("3 files, 120 lines", grade_report.render_table([_sample()]))
+
+
 if __name__ == "__main__":
     unittest.main()

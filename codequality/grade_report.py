@@ -28,7 +28,13 @@ def render_table(results):
         for name, cat in results[0]["summary"]["categories"].items():
             lines.append(f"  {name:<15}{cat['score']:>6}")
         lines.append("  coverage          n/a (not measured)")
+        lines.append(f"\nSize: {_size(results[0]['summary'])}")
     return "\n".join(lines)
+
+
+def _size(summary):
+    totals = summary["summary"]
+    return f"{totals['files_analyzed']} files, {totals['total_loc']} lines"
 
 
 def _row(result):

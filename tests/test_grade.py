@@ -371,5 +371,12 @@ class TinyRepoTest(GradeTest.Base):
         self.assertGreater(summary["categories"]["style"]["score"], 80)
 
 
+class CopyrightNoteTest(GradeTest.Base):
+    def test_mostly_one_holder_is_noted(self):
+        for n in range(5):
+            _write(self.root, f"m{n}.py", "# Copyright 2004-2023 Acme Group.\nx = 1\n")
+        self.assertIn("Acme Group", grade.grade_target(self.root, jobs=1)["summary"]["note"])
+
+
 if __name__ == "__main__":
     unittest.main()

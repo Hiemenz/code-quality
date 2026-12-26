@@ -29,6 +29,8 @@ def render_table(results):
             lines.append(f"  {name:<15}{cat['score']:>6}")
         lines.append("  coverage          n/a (not measured)")
         lines.append(f"\nSize: {_size(results[0]['summary'])}")
+        if results[0]["summary"].get("note"):
+            lines.append(f"Note: {results[0]['summary']['note']}")
         languages = results[0]["summary"].get("languages", {})
         if languages:
             lines.append("Languages: " + ", ".join(f"{k} {v}" for k, v in languages.items()))

@@ -177,6 +177,32 @@ def _languages(file_metrics):
     return dict(sorted(totals.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
+_COPYRIGHT_RE = re.compile(r"copyright\s+(?:\(c\)\s*|©\s*)?(?:\d{4}(?:\s*[-,]\s*\d{4})*[,\s]+)?([A-Za-z][\w .&-]{2,40})",
+                           re.IGNORECASE)
+
+
+def copyright_note(root, file_metrics):
+    """A warning when most source files carry one copyright holder's header,
+    which often means the repo is a copy of someone else's project.
+    """
+    holders = {}
+    for fm in file_metrics:
+        try:
+            with open(os.path.join(root, fm.path), encoding="utf-8", errors="replace") as f:
+                match = _COPYRIGHT_RE.search(f.read(600))
+        except OSError:
+            continue
+        if match:
+            holder = match.group(1).strip(" .")
+            holders[holder] = holders.get(holder, 0) + 1
+    if not holders:
+        return None
+    holder, count = max(holders.items(), key=lambda kv: kv[1])
+    if count < 5 or count * 2 < len(file_metrics):
+        return None
+    return f"{count} of {len(file_metrics)} files are copyright {holder}; this may be third-party code"
+
+
 def _add_practices(result, root):
     """Fold the repo-level practices category into the code score. Returns
     the practice findings, which join the report's issue list.
@@ -207,6 +233,7 @@ def _grade_directory(root, jobs, exclude=()):
     summary["issues"] = [i.to_dict() for i in practice_issues] + summary["issues"]
     summary["languages"] = _languages(file_metrics)
     summary["test_commands"] = detect_test_commands(root)
+    summary["note"] = copyright_note(root, file_metrics)
     return summary
 
 

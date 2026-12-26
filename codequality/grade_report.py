@@ -88,6 +88,22 @@ def render_top_findings(results, count):
     return "\n".join(lines)
 
 
+def render_changes(results, previous):
+    """One line per graded repo: old score, new score and the difference."""
+    lines = ["Change since last run:"]
+    for r in results:
+        if not r.get("summary"):
+            continue
+        new = r["summary"]["overall"]["score"]
+        old = (previous.get(r["target"]) or {}).get("summary")
+        if old:
+            was = old["overall"]["score"]
+            lines.append(f"  {new - was:+6.1f}  {was} -> {new}  {r['target']}")
+        else:
+            lines.append(f"     new  {new}  {r['target']}")
+    return "\n".join(lines)
+
+
 RENDERERS = {
     "html": render_html,
     "csv": render_csv,

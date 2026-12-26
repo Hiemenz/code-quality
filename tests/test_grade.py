@@ -227,5 +227,12 @@ class SaveAndLoadTest(GradeTest.Base):
             grade.load_results(path + ".missing")
 
 
+class ChangesSinceLastRunTest(GradeTest.Base):
+    def test_changes_since_last_run(self):
+        text = grade_report.render_changes([_sample(score=80.0), _sample("c/d")], {"a/b": _sample(score=75.0)})
+        self.assertIn("+5.0  75.0 -> 80.0  a/b", text)
+        self.assertIn("new  75.0  c/d", text)
+
+
 if __name__ == "__main__":
     unittest.main()

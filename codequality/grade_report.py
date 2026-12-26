@@ -75,6 +75,19 @@ def render_html(results):
     )
 
 
+def render_top_findings(results, count):
+    """The `count` most severe findings of each graded repo."""
+    rank = {"error": 0, "warn": 1, "info": 2}
+    lines = []
+    for r in results:
+        if not r.get("summary"):
+            continue
+        issues = sorted(r["summary"]["issues"], key=lambda i: (rank.get(i["severity"], 3), i["file"], i["line"]))
+        lines.append(f"\n{r['target']}")
+        lines += [f"  [{i['severity']}] {i['file']}:{i['line']} {i['symbol']}" for i in issues[:count]]
+    return "\n".join(lines)
+
+
 RENDERERS = {
     "html": render_html,
     "csv": render_csv,

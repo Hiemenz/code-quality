@@ -184,5 +184,10 @@ class LanguagesAreCountedTest(GradeTest.Base):
         self.assertEqual(list(summary["languages"]), ["python"])
 
 
+class TopFindingsTest(GradeTest.Base):
+    def test_top_findings(self):
+        self.assertIn("a.py:2 dangerous-eval", grade_report.render_top_findings([_sample()], 1))
+
+
 if __name__ == "__main__":
     unittest.main()

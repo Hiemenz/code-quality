@@ -204,5 +204,11 @@ class GraderExcludeTest(GradeTest.Base):
         self.assertEqual(summary["summary"]["files_analyzed"], 1)
 
 
+class MinGradeGateTest(GradeTest.Base):
+    def test_min_grade_gate(self):
+        self.assertEqual(cli._grade_exit_code([_sample()], None, "B"), 1)
+        self.assertEqual(cli._grade_exit_code([_sample()], None, "C"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

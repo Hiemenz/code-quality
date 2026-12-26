@@ -96,6 +96,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--top", type=int, default=0, metavar="N", help="Also list the N worst findings per repo (text format)")
     p.add_argument("--sort", choices=["score", "name"], default="score", help="Order of results (default: worst score first)")
     p.add_argument("--exclude", action="append", default=[], help="Your own glob to skip in every repo (repeatable)")
+    p.add_argument("--min-grade", choices=["A", "B", "C", "D"], help="Exit 1 if any graded repo is below this letter")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1065,11 +1066,14 @@ def _grade_one(target, args):
         return {"target": target, "commit": None, "summary": None, "error": error}
 
 
-def _grade_exit_code(results, fail_under):
+def _grade_exit_code(results, fail_under, min_grade=None):
     if any(r.get("error") for r in results):
         return 2
     scores = [r["summary"]["overall"]["score"] for r in results if r["summary"]]
-    return 1 if fail_under is not None and any(s < fail_under for s in scores) else 0
+    low = fail_under is not None and any(s < fail_under for s in scores)
+    letters = [r["summary"]["overall"]["grade"] for r in results if r["summary"]]
+    low = low or (min_grade is not None and any(g > min_grade for g in letters))  # "F" > "A"
+    return 1 if low else 0
 
 
 def _grade_targets(args):
@@ -1106,7 +1110,7 @@ def cmd_grade(args):
     if args.brief:
         for path in grade.write_briefs(results, args.brief):
             print(f"wrote {path}", file=sys.stderr)
-    return _grade_exit_code(results, args.fail_under)
+    return _grade_exit_code(results, args.fail_under, args.min_grade)
 
 
 def cmd_diff(args):

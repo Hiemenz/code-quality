@@ -233,7 +233,7 @@ class SaveAndLoadTest(GradeTest.Base):
 class ChangesSinceLastRunTest(GradeTest.Base):
     def test_changes_since_last_run(self):
         text = grade_report.render_changes([_sample(score=80.0), _sample("c/d")], {"a/b": _sample(score=75.0)})
-        self.assertIn("+5.0  75.0 -> 80.0  a/b", text)
+        self.assertIn("+5.0  C 75.0 -> C 80.0  a/b", text)
         self.assertIn("new  75.0  c/d", text)
 
 
@@ -385,6 +385,20 @@ class NextStepsTest(GradeTest.Base):
         steps = grade.next_steps(result["summary"])
         self.assertEqual(steps[0][1], "Add a test file with real assertions")
         self.assertIn("Next for", grade_report.render_next_steps([result]))
+
+
+class SetupGradeTest(GradeTest.Base):
+    def test_writes_workflow_and_badge_once(self):
+        _write(self.root, "README.md", "# Demo\n\ntext\n")
+        _git_repo(self.root)
+        subprocess.run(["git", "-C", self.root, "remote", "add", "origin", "git@github.com:o/r.git"], check=True)
+        self.assertEqual(len(grade_setup.setup(self.root)), 2)
+        with open(os.path.join(self.root, "README.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertTrue(text.startswith("# Demo\n\n![code quality]"))
+        with self.assertRaises(ValueError):
+            grade_setup.setup(self.root)
+        self.assertEqual(grade_setup.setup(self.root, force=True), [grade_setup.WORKFLOW_PATH])
 
 
 if __name__ == "__main__":

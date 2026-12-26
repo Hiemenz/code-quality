@@ -9,7 +9,7 @@ from codequality import (
     commit_lint, compliance,
     complexity_coverage_risk, complexity_regression_diff, complexity_trend, config_drift, config_validate, conventions,
     dead_code_confidence,
-    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, grade, grade_report, hallucination_metrics,
+    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, grade, grade_report, grade_setup, hallucination_metrics,
     history_secrets, hotspots, large_files, migration_check, mutation, orphaned_config, ownership, pipeline,
     pr_comment, project_init, property_scaffold, report_compare, suppression_debt, todo_age,
 )
@@ -80,6 +80,24 @@ def _add_common_args(p):
         "--dup-index", default=None, metavar="FILE",
         help="Path to the cross-project duplication index file (default: ~/.cache/codequality/duplication_index.json)"
     )
+
+
+def cmd_setup_grade(args):
+    """Handle `codequality setup-grade`: write the badge and PR workflow."""
+    try:
+        changed = grade_setup.setup(os.path.abspath(args.path), force=args.force)
+    except (ValueError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print("Wrote " + ", ".join(changed) + ". Review, commit and push them to turn on the badge.")
+    print("Note: the badge image only loads for public repos; PR comments work either way.")
+    return 0
+
+
+def _add_setup_grade_subparser(sub):
+    p = sub.add_parser("setup-grade", help="Add a grade badge and PR grade comment to a repo")
+    p.add_argument("path", nargs="?", default=".", help="Repo to set up (default: .)")
+    p.add_argument("--force", action="store_true", help="Replace an existing workflow")
 
 
 def _add_grade_subparser(sub):
@@ -956,6 +974,7 @@ def build_parser():
 
     _add_scan_diff_subparsers(sub)
     _add_grade_subparser(sub)
+    _add_setup_grade_subparser(sub)
     _add_trend_subparser(sub)
     _add_baseline_subparser(sub)
     _add_churn_subparser(sub)
@@ -1098,6 +1117,8 @@ def _grade_outputs(results, previous, args):
             text += "\n" + grade_report.render_top_findings(results, args.top)
         if previous is not None:
             text += "\n\n" + grade_report.render_changes(results, previous)
+    if args.format == "markdown" and previous is not None:
+        text += "\n\n```\n" + grade_report.render_changes(results, previous) + "\n```"
     _emit(text, args.output)
     if args.save:
         grade.save_results(results, args.save)
@@ -1879,6 +1900,7 @@ _COMMANDS = {
     "explain": cmd_explain,
     "scan": cmd_scan,
     "grade": cmd_grade,
+    "setup-grade": cmd_setup_grade,
     "diff": cmd_diff,
     "trend": cmd_trend,
     "baseline": cmd_baseline,

@@ -296,5 +296,11 @@ class DetectsGamingTest(GradeTest.Base):
                          ["added suppression comments in a.py", "deleted b.py"])
 
 
+class ImproveScriptParsesTest(GradeTest.Base):
+    def test_improve_script_parses(self):
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "improve_repo.sh")
+        subprocess.run(["bash", "-n", script], check=True)
+
+
 if __name__ == "__main__":
     unittest.main()

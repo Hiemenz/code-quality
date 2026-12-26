@@ -68,7 +68,7 @@ def check_ci(summary, slug):
     latest = {}
     for run in json.loads(runs.stdout or "[]"):  # newest first
         latest.setdefault(run["id"], run)
-    failing = sorted(r["name"] for r in latest.values() if r["result"] == "failure")
+    failing = sorted(r["name"] for r in latest.values() if r["result"] in ("failure", "timed_out", "startup_failure"))
     if failing:
         add_finding(summary, "ci-failing", 15, "warn", ".github/workflows",
                     f"Latest run failed for: {', '.join(failing)}")

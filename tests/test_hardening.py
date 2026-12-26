@@ -186,5 +186,17 @@ class DigestIncludesHistorySecretsTest(Base):
         self.assertIn("a/b: auth.py", grade_report.render_digest([new], {"a/b": _sample()}))
 
 
+class TimedOutCiCountsAsFailingTest(Base):
+    def test_timed_out_ci_counts_as_failing(self):
+        for result in ("timed_out", "startup_failure"):
+            summary = {"overall": {"score": 80.0, "grade": "B"}, "issues": [],
+                       "categories": {"practices": {"score": 100, "weight": 20}}}
+            replies = [mock.Mock(returncode=0, stdout="main\n"),
+                       mock.Mock(returncode=0, stdout=json.dumps([{"id": 1, "name": "ci", "result": result}]))]
+            with mock.patch.object(grade_extras.subprocess, "run", side_effect=replies):
+                grade_extras.check_ci(summary, "o/r")
+            self.assertEqual(len(summary["issues"]), 1, result)
+
+
 if __name__ == "__main__":
     unittest.main()

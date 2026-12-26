@@ -144,8 +144,11 @@ def grade_target(target, ref=None, jobs=0, timeout=None):
         return {"target": target, "commit": _head_sha(root), "summary": summary}
 
 
-def rank(results):
-    """Worst score first; ungraded and failed targets last."""
+def rank(results, by="score"):
+    """Worst score first (or by name); ungraded and failed targets last."""
+    if by == "name":
+        return sorted(results, key=lambda r: r["target"].lower())
+
     def key(r):
         summary = r.get("summary")
         return (summary is None, summary["overall"]["score"] if summary else 0, r["target"])

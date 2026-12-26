@@ -189,5 +189,12 @@ class TopFindingsTest(GradeTest.Base):
         self.assertIn("a.py:2 dangerous-eval", grade_report.render_top_findings([_sample()], 1))
 
 
+class SortByNameTest(GradeTest.Base):
+    def test_sort_by_name(self):
+        rows = [_sample("b/b", 10), _sample("A/a", 90)]
+        self.assertEqual([r["target"] for r in grade.rank(rows, by="name")], ["A/a", "b/b"])
+        self.assertEqual([r["target"] for r in grade.rank(rows)], ["b/b", "A/a"])
+
+
 if __name__ == "__main__":
     unittest.main()

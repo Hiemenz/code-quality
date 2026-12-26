@@ -94,6 +94,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--include-forks", action="store_true", help="With --owner, grade forks too")
     p.add_argument("--include-archived", action="store_true", help="With --owner, grade archived repos too")
     p.add_argument("--top", type=int, default=0, metavar="N", help="Also list the N worst findings per repo (text format)")
+    p.add_argument("--sort", choices=["score", "name"], default="score", help="Order of results (default: worst score first)")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1095,7 +1096,7 @@ def cmd_grade(args):
         if len(targets) > 1:
             print(f"[{number}/{len(targets)}] {target}", file=sys.stderr)
         graded.append(_grade_one(target, args))
-    results = grade.rank(graded)
+    results = grade.rank(graded, by=args.sort)
     text = grade_report.RENDERERS[args.format](results)
     if args.top > 0 and args.format == "text":
         text += "\n" + grade_report.render_top_findings(results, args.top)

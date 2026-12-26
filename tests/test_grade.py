@@ -1,5 +1,6 @@
 import argparse
 import contextlib
+import datetime
 import io
 import os
 import subprocess
@@ -460,6 +461,18 @@ class StaleTest(unittest.TestCase):
         self.assertIn("2019-01-01  o/old", text)
         self.assertIn("1 active repos: 80.0", text)
         self.assertEqual(grade_report.render_stale([_sample()]), "")
+
+
+class TrendTest(GradeTest.Base):
+    def test_records_and_charts_one_point_per_day(self):
+        path = os.path.join(self.root, "t.jsonl")
+        for score, day in ((50.0, 1), (55.0, 1), (70.0, 8)):
+            grade_trend.record([_sample("<a>", score)], path, today=datetime.date(2026, 1, day))
+        series = grade_trend.load(path)
+        self.assertEqual([s for _, s in series["<a>"]], [55.0, 70.0])
+        page = grade_trend.render_chart(series)
+        self.assertIn("&lt;a&gt;", page)
+        self.assertIn("+15.0", page)
 
 
 if __name__ == "__main__":

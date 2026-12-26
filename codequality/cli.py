@@ -9,7 +9,7 @@ from codequality import (
     commit_lint, compliance,
     complexity_coverage_risk, complexity_regression_diff, complexity_trend, config_drift, config_validate, conventions,
     dead_code_confidence,
-    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, grade, grade_report, grade_setup, hallucination_metrics,
+    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, grade, grade_report, grade_setup, grade_trend, hallucination_metrics,
     history_secrets, hotspots, large_files, migration_check, mutation, orphaned_config, ownership, pipeline,
     pr_comment, project_init, property_scaffold, report_compare, suppression_debt, todo_age,
 )
@@ -130,6 +130,8 @@ def _add_grade_subparser(sub):
     p.add_argument("--history", action="store_true", help="Also search git history for removed secrets (full clone)")
     p.add_argument("--vulns", action="store_true", help="Look up pinned dependencies in OSV (sends their names and versions)")
     p.add_argument("--ci-status", action="store_true", help="For GitHub repos: check the latest CI runs passed (needs gh)")
+    p.add_argument("--trend-file", metavar="FILE", help="Append the scores to this history file")
+    p.add_argument("--chart", metavar="FILE", help="Write an HTML chart of --trend-file")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1132,6 +1134,11 @@ def _grade_outputs(results, previous, args):
         grade.save_results(results, args.save)
     if args.badges:
         grade.write_badges(results, args.badges)
+    if args.trend_file:
+        grade_trend.record(results, args.trend_file)
+        if args.chart:
+            with open(args.chart, "w", encoding="utf-8") as f:
+                f.write(grade_trend.render_chart(grade_trend.load(args.trend_file)))
     if args.brief:
         for path in grade.write_briefs(results, args.brief, args.brief_files):
             print(f"wrote {path}", file=sys.stderr)
@@ -1186,6 +1193,9 @@ def cmd_grade(args):
         previous = grade.load_results(args.compare) if args.compare else None
     except grade.GradeError as e:
         print(f"error: {e}", file=sys.stderr)
+        return 2
+    if args.chart and not args.trend_file:
+        print("error: --chart needs --trend-file", file=sys.stderr)
         return 2
     if not targets:
         print("error: give at least one repo, or --owner with repos to list", file=sys.stderr)

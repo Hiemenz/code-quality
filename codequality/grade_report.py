@@ -133,7 +133,7 @@ def render_changes(results, previous):
     return "\n".join(lines)
 
 
-_SECRET_SYMBOLS = ("hardcoded-secret", "committed-secret-file")
+_SECRET_SYMBOLS = ("hardcoded-secret", "committed-secret-file", "secret-in-history")
 
 
 def _secrets_by_file(result):

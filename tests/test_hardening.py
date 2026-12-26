@@ -179,5 +179,12 @@ class ImproveScriptReusesAWorkDirTest(Base):
         self.assertEqual(done.returncode, 0, done.stderr)
 
 
+class DigestIncludesHistorySecretsTest(Base):
+    def test_digest_includes_history_secrets(self):
+        new = _sample()
+        new["summary"]["issues"].append({"file": "auth.py", "symbol": "secret-in-history"})
+        self.assertIn("a/b: auth.py", grade_report.render_digest([new], {"a/b": _sample()}))
+
+
 if __name__ == "__main__":
     unittest.main()

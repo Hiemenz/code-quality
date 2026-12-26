@@ -487,13 +487,22 @@ def _file_stem(target):
     return re.sub(r"[^\w.-]+", "_", target).strip("._") or "repo"
 
 
+def _unique_path(directory, target, extension, taken):
+    stem = _file_stem(target)
+    path, number = os.path.join(directory, stem + extension), 1
+    while path in taken:
+        number += 1
+        path = os.path.join(directory, f"{stem}-{number}{extension}")
+    return path
+
+
 def write_badges(results, directory):
     """Write one shields.io endpoint file per graded target."""
     os.makedirs(directory, exist_ok=True)
     paths = []
     for r in results:
         if r.get("summary"):
-            path = os.path.join(directory, f"{_file_stem(r['target'])}.json")
+            path = _unique_path(directory, r["target"], ".json", paths)
             with open(path, "w", encoding="utf-8") as f:
                 f.write(render_badge(r["summary"]) + "\n")
             paths.append(path)
@@ -507,7 +516,7 @@ def write_briefs(results, directory, max_files=_MAX_BRIEF_FILES):
     for r in results:
         if not r.get("summary"):
             continue
-        path = os.path.join(directory, f"{_file_stem(r['target'])}.md")
+        path = _unique_path(directory, r["target"], ".md", paths)
         with open(path, "w", encoding="utf-8") as f:
             f.write(render_brief(r, max_files))
         paths.append(path)

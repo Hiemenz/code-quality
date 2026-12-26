@@ -107,5 +107,13 @@ class GamingSeesCommittedChangesTest(Base):
                          ["added suppression comments in a.py", "deleted b.py"])
 
 
+class CollidingNamesKeepBothFilesTest(Base):
+    def test_colliding_names_keep_both_files(self):
+        paths = grade.write_badges([_sample("a/b"), _sample("a_b")], self.root)
+        self.assertEqual(len(set(paths)), 2)
+        paths = grade.write_briefs([_sample("a/b"), _sample("a_b")], self.path("brief"))
+        self.assertEqual(len(set(paths)), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

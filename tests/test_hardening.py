@@ -222,5 +222,13 @@ class RustInlineTestsCountTest(Base):
         self.assertNotIn("no-tests", {i.symbol for i in practices.check(self.root)[1]})
 
 
+class OtherCiSystemsCountTest(Base):
+    def test_other_ci_systems_count(self):
+        for name in (".travis.yml", "azure-pipelines.yml"):
+            _write(self.root, name, "x: 1\n")
+            self.assertNotIn("no-ci", {i.symbol for i in practices.check(self.root)[1]}, name)
+            os.remove(self.path(name))
+
+
 if __name__ == "__main__":
     unittest.main()

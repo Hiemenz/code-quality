@@ -72,7 +72,7 @@ def _missing_basics(root, files):
         yield "no-readme", 20, "warn", ".", "No README"
     elif len([line for line in _read(root, readme).splitlines() if line.strip()]) < _MIN_README_LINES:
         yield "thin-readme", 10, "warn", readme, f"README has under {_MIN_README_LINES} lines of text"
-    if not any(p.startswith((".github/workflows/", ".circleci/")) or p in (".gitlab-ci.yml", "Jenkinsfile")
+    if not any(p.startswith((".github/workflows/", ".circleci/")) or p in (".gitlab-ci.yml", "Jenkinsfile", ".travis.yml", "azure-pipelines.yml")
                for p in files):
         yield "no-ci", 15, "warn", ".", "No CI workflow"
     if not any(name.startswith(("license", "licence", "copying")) for name in top):

@@ -131,7 +131,7 @@ def read_targets(path):
     return [line for line in lines if line]
 
 
-def list_owner_repos(owner, limit, forks=False, archived=False):
+def list_owner_repos(owner, limit, *, forks=False, archived=False):
     """`owner/repo` for each of a GitHub user's or org's own repos (forks and
     archived repos skipped unless asked for). Needs an authenticated `gh`.
     """

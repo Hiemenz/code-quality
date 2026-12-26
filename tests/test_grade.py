@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import io
 import os
@@ -206,8 +207,9 @@ class GraderExcludeTest(GradeTest.Base):
 
 class MinGradeGateTest(GradeTest.Base):
     def test_min_grade_gate(self):
-        self.assertEqual(cli._grade_exit_code([_sample()], None, "B"), 1)
-        self.assertEqual(cli._grade_exit_code([_sample()], None, "C"), 0)
+        for letter, code in (("B", 1), ("C", 0)):
+            args = argparse.Namespace(fail_under=None, min_grade=letter)
+            self.assertEqual(cli._grade_exit_code([_sample()], args, []), code)
 
 
 class CategoryRequirementTest(GradeTest.Base):
@@ -299,7 +301,7 @@ class DetectsGamingTest(GradeTest.Base):
 class ImproveScriptParsesTest(GradeTest.Base):
     def test_improve_script_parses(self):
         script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "improve_repo.sh")
-        subprocess.run(["bash", "-n", script], check=True)
+        self.assertEqual(subprocess.run(["bash", "-n", script]).returncode, 0)
 
 
 class GamingPathWithSpaceTest(GradeTest.Base):

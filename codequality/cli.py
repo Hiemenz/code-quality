@@ -1076,14 +1076,33 @@ def _grade_one(target, args):
         return {"target": target, "commit": None, "summary": None, "error": error}
 
 
-def _grade_exit_code(results, fail_under, min_grade=None):
+def _grade_exit_code(results, args, failures):
+    """2 if any repo failed to grade, 1 if any gate is unmet, else 0."""
     if any(r.get("error") for r in results):
         return 2
-    scores = [r["summary"]["overall"]["score"] for r in results if r["summary"]]
-    low = fail_under is not None and any(s < fail_under for s in scores)
-    letters = [r["summary"]["overall"]["grade"] for r in results if r["summary"]]
-    low = low or (min_grade is not None and any(g > min_grade for g in letters))  # "F" > "A"
-    return 1 if low else 0
+    summaries = [r["summary"] for r in results if r["summary"]]
+    low = args.fail_under is not None and any(s["overall"]["score"] < args.fail_under for s in summaries)
+    # Letters sort the right way round: "F" > "A".
+    low = low or (args.min_grade is not None and any(s["overall"]["grade"] > args.min_grade for s in summaries))
+    return 1 if low or failures else 0
+
+
+def _grade_outputs(results, previous, args):
+    """Print the results and write whatever files were asked for."""
+    text = grade_report.RENDERERS[args.format](results)
+    if args.format == "text":
+        if args.top > 0:
+            text += "\n" + grade_report.render_top_findings(results, args.top)
+        if previous is not None:
+            text += "\n\n" + grade_report.render_changes(results, previous)
+    _emit(text, args.output)
+    if args.save:
+        grade.save_results(results, args.save)
+    if args.badges:
+        grade.write_badges(results, args.badges)
+    if args.brief:
+        for path in grade.write_briefs(results, args.brief, args.brief_files):
+            print(f"wrote {path}", file=sys.stderr)
 
 
 def _grade_targets(args):
@@ -1131,6 +1150,7 @@ def cmd_grade(args):
     """Handle `codequality grade`: clone, grade and rank one or more repos."""
     try:
         targets = _grade_targets(args)
+        # Read before grading, so --save can overwrite the same file.
         previous = grade.load_results(args.compare) if args.compare else None
     except grade.GradeError as e:
         print(f"error: {e}", file=sys.stderr)
@@ -1139,28 +1159,14 @@ def cmd_grade(args):
         print("error: give at least one repo, or --owner with repos to list", file=sys.stderr)
         return 2
 
-    graded = _grade_all(targets, args)
-    results = grade.rank(graded, by=args.sort)
-    if args.save:
-        grade.save_results(results, args.save)
-    text = grade_report.RENDERERS[args.format](results)
-    if args.top > 0 and args.format == "text":
-        text += "\n" + grade_report.render_top_findings(results, args.top)
-    if previous is not None and args.format == "text":
-        text += "\n\n" + grade_report.render_changes(results, previous)
-    _emit(text, args.output)
-    if args.badges:
-        grade.write_badges(results, args.badges)
-    if args.brief:
-        for path in grade.write_briefs(results, args.brief, args.brief_files):
-            print(f"wrote {path}", file=sys.stderr)
+    results = grade.rank(_grade_all(targets, args), by=args.sort)
+    _grade_outputs(results, previous, args)
     failures = grade.unmet(results, args.require)
     for message in failures:
         print(f"unmet: {message}", file=sys.stderr)
     if args.check_gaming:
         failures += _gaming_failures(targets)
-    code = _grade_exit_code(results, args.fail_under, args.min_grade)
-    return code or (1 if failures else 0)
+    return _grade_exit_code(results, args, failures)
 
 
 def cmd_diff(args):

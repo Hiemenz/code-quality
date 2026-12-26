@@ -41,6 +41,9 @@ def add_finding(summary, symbol, points, severity, path, message):
 
 def check_history(summary, root):
     """Secrets deleted from the files but still in git history."""
+    shallow = subprocess.run(["git", "-C", root, "rev-parse", "--is-shallow-repository"], capture_output=True, text=True)
+    if shallow.stdout.strip() == "true":
+        raise ValueError("shallow clone, older commits are missing (git fetch --unshallow)")
     hits = history_secrets.scan(root, max_commits=_MAX_COMMITS)
     gone = sorted({(h["file"], h["commit"]) for h in hits if not h["still_in_head"]})
     if gone:

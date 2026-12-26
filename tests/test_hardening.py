@@ -71,5 +71,18 @@ class HistoryGetsLongerTimeoutTest(Base):
         self.assertEqual(seen, [300, 1800, 5])
 
 
+class ShallowHistoryIsReportedTest(Base):
+    def test_shallow_history_is_reported(self):
+        _write(self.root, "a.py", "x = 1\n")
+        _git_repo(self.root)
+        _write(self.root, "a.py", "x = 2\n")
+        self.git("commit", "-qam", "two")
+        with tempfile.TemporaryDirectory() as other:
+            clone = os.path.join(other, "c")
+            subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + self.root, clone], check=True)
+            result = grade.grade_target(clone, jobs=1, history=True)
+        self.assertIn("shallow", result["warnings"][0])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -30,7 +30,7 @@ def _sample(target="a/b", score=75.0, grade_letter="C"):
     return {"target": target, "commit": "f" * 40, "summary": {
         "overall": {"score": score, "grade": grade_letter},
         "categories": {"security": {"score": 40.0, "weight": 15}, "style": {"score": 90.0, "weight": 12}},
-        "summary": {"files_analyzed": 3, "total_loc": 120},
+        "summary": {"files_analyzed": 3, "loc": 120},
         "issues": [{"file": "a.py", "line": 2, "severity": "error", "symbol": "dangerous-eval", "message": "eval"}],
     }}
 
@@ -308,6 +308,17 @@ class GamingPathWithSpaceTest(GradeTest.Base):
         _git_repo(self.root)
         _write(self.root, "my file.py", "x = 1  # codequality: ignore\n")
         self.assertEqual(grade.gaming_signs(self.root), ["added suppression comments in my file.py"])
+
+
+class RealResultRendersInEveryFormatTest(GradeTest.Base):
+    def test_real_result_renders_in_every_format(self):
+        _write(self.root, "a.py", CODE)
+        result = grade.grade_target(self.root, jobs=1)
+        for name, render in grade_report.RENDERERS.items():
+            self.assertIn("a", render([result]), name)
+        self.assertIn("1 files, 2 lines", grade_report.render_table([result]))
+        self.assertIn("dangerous-eval", grade_report.render_top_findings([result], 1))
+        self.assertIn("costs", grade.render_brief(result))
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ def render_table(results):
 
 def _size(summary):
     totals = summary["summary"]
-    return f"{totals['files_analyzed']} files, {totals['total_loc']} lines"
+    return f"{totals['files_analyzed']} files, {totals['loc']} lines"
 
 
 def _row(result):

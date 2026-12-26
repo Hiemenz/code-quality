@@ -108,5 +108,12 @@ class ProgressGoesToStderrTest(GradeTest.Base):
         self.assertIn("[2/2] c/d", err.getvalue())
 
 
+class TargetsFileTest(GradeTest.Base):
+    def test_targets_file(self):
+        path = os.path.join(self.root, "t.txt")
+        _write(self.root, "t.txt", "# mine\na/b\n\nc/d  # note\n")
+        self.assertEqual(grade.read_targets(path), ["a/b", "c/d"])
+
+
 if __name__ == "__main__":
     unittest.main()

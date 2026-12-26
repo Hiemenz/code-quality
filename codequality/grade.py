@@ -55,6 +55,16 @@ def clone_url(target):
     raise GradeError(f"not a directory, git URL or owner/repo: {target}")
 
 
+def read_targets(path):
+    """Targets listed one per line; blank lines and `#` comments ignored."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = [line.split("#", 1)[0].strip() for line in f]
+    except OSError as e:
+        raise GradeError(f"cannot read {path}: {e}") from e
+    return [line for line in lines if line]
+
+
 def list_owner_repos(owner, limit):
     """`owner/repo` for each of a GitHub user's or org's own repos (forks and
     archived repos skipped). Needs an authenticated `gh`.

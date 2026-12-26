@@ -89,6 +89,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--owner", help="Also grade a GitHub user's or org's own repos (needs `gh`)")
     p.add_argument("--limit", type=int, default=30, help="Most repos to list with --owner (default: 30)")
     p.add_argument("--ref", help="Branch, tag or commit to grade (cloned repos only)")
+    p.add_argument("--targets-file", metavar="FILE", help="Also grade the repos listed in FILE, one per line (# comments)")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=["text", "json"], default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1064,20 +1065,26 @@ def _grade_exit_code(results, fail_under):
     return 1 if fail_under is not None and any(s < fail_under for s in scores) else 0
 
 
+def _grade_targets(args):
+    targets = list(args.targets)
+    if args.targets_file:
+        targets += grade.read_targets(args.targets_file)
+    if args.owner:
+        targets += grade.list_owner_repos(args.owner, args.limit)
+    return list(dict.fromkeys(targets))
+
+
 def cmd_grade(args):
     """Handle `codequality grade`: clone, grade and rank one or more repos."""
-    targets = list(args.targets)
-    if args.owner:
-        try:
-            targets += grade.list_owner_repos(args.owner, args.limit)
-        except grade.GradeError as e:
-            print(f"error: {e}", file=sys.stderr)
-            return 2
+    try:
+        targets = _grade_targets(args)
+    except grade.GradeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     if not targets:
         print("error: give at least one repo, or --owner with repos to list", file=sys.stderr)
         return 2
 
-    targets = list(dict.fromkeys(targets))
     graded = []
     for number, target in enumerate(targets, start=1):
         if len(targets) > 1:

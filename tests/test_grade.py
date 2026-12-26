@@ -167,5 +167,10 @@ class HtmlIsEscapedTest(GradeTest.Base):
         self.assertIn("&lt;script&gt;", page)
 
 
+class TableShowsWeakestCategoryTest(GradeTest.Base):
+    def test_table_shows_weakest_category(self):
+        self.assertIn("security 40", grade_report.render_table([_sample()]))
+
+
 if __name__ == "__main__":
     unittest.main()

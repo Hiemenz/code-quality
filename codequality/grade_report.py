@@ -6,17 +6,23 @@ import io
 import json
 
 
+def weakest_category(summary):
+    name, cat = min(summary["categories"].items(), key=lambda kv: (kv[1]["score"], kv[0]))
+    return f"{name} {cat['score']:.0f}"
+
+
 def render_table(results):
     """One line per target, plus the category breakdown for a single target."""
-    lines = [f"{'Grade':<7}{'Score':>6}  {'Commit':<9}Repo"]
+    lines = [f"{'Grade':<7}{'Score':>6}  {'Commit':<9}{'Weakest':<20}Repo"]
     for r in results:
         summary, sha = r.get("summary"), (r.get("commit") or "-")[:8]
         if summary:
             overall = summary["overall"]
-            lines.append(f"{overall['grade']:<7}{overall['score']:>6}  {sha:<9}{r['target']}")
+            weakest = weakest_category(summary)
+            lines.append(f"{overall['grade']:<7}{overall['score']:>6}  {sha:<9}{weakest:<20}{r['target']}")
         else:
             reason = r.get("error") or "no supported source files"
-            lines.append(f"{'-':<7}{'-':>6}  {sha:<9}{r['target']}  (not graded: {reason})")
+            lines.append(f"{'-':<7}{'-':>6}  {sha:<9}{'-':<20}{r['target']}  (not graded: {reason})")
     if len(results) == 1 and results[0].get("summary"):
         lines.append("")
         for name, cat in results[0]["summary"]["categories"].items():

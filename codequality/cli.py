@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 from codequality import (
     __version__, ai_report, annotation_coverage, api_diff, arch_conformance, baseline as baseline_mod, churn,
@@ -103,6 +104,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--compare", metavar="FILE", help="Show the score change since a --save file")
     p.add_argument("--badges", metavar="DIR", help="Write a shields.io endpoint JSON file per graded repo")
     p.add_argument("--cache", metavar="DIR", help="Reuse a cloned repo result while its commit is unchanged")
+    p.add_argument("--repo-jobs", type=int, default=1, metavar="N", help="Grade N repos at once (each then uses one process)")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1092,6 +1094,25 @@ def _grade_targets(args):
     return list(dict.fromkeys(targets))
 
 
+def _grade_all(targets, args):
+    """Grade every target, in parallel across repos when --repo-jobs > 1."""
+    pool = None
+    if args.repo_jobs > 1 and len(targets) > 1:
+        args.jobs = 1  # don't nest process pools
+        pool = ProcessPoolExecutor(max_workers=args.repo_jobs)
+    graded = []
+    try:
+        results = (pool.map if pool else map)(_grade_one, targets, [args] * len(targets))
+        for number, result in enumerate(results, start=1):
+            if len(targets) > 1:
+                print(f"[{number}/{len(targets)}] {result['target']}", file=sys.stderr)
+            graded.append(result)
+    finally:
+        if pool:
+            pool.shutdown()
+    return graded
+
+
 def cmd_grade(args):
     """Handle `codequality grade`: clone, grade and rank one or more repos."""
     try:
@@ -1104,11 +1125,7 @@ def cmd_grade(args):
         print("error: give at least one repo, or --owner with repos to list", file=sys.stderr)
         return 2
 
-    graded = []
-    for number, target in enumerate(targets, start=1):
-        if len(targets) > 1:
-            print(f"[{number}/{len(targets)}] {target}", file=sys.stderr)
-        graded.append(_grade_one(target, args))
+    graded = _grade_all(targets, args)
     results = grade.rank(graded, by=args.sort)
     if args.save:
         grade.save_results(results, args.save)

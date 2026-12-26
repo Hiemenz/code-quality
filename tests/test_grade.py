@@ -252,5 +252,17 @@ class CacheSkipsRescanTest(GradeTest.Base):
         self.assertEqual(first["summary"]["overall"], again["summary"]["overall"])
 
 
+class ParallelReposTest(GradeTest.Base):
+    def test_parallel_repos(self):
+        _write(self.root, "a.py", CODE)
+        os.mkdir(os.path.join(self.root, "sub"))
+        _write(os.path.join(self.root, "sub"), "b.py", CODE)
+        out = os.path.join(self.root, "o")
+        code = cli.main(["grade", self.root, os.path.join(self.root, "sub"), "--repo-jobs", "2", "-o", out])
+        self.assertEqual(code, 0)
+        with open(out, encoding="utf-8") as f:
+            self.assertEqual(len(f.read().strip().splitlines()), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

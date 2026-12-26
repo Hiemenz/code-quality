@@ -115,7 +115,7 @@ def gaming_signs(root):
             continue
         with open(full, encoding="utf-8", errors="replace") as f:
             source = f.read()
-        old = "" if code in ("??", "A ") else _run(["git", "-C", root, "show", f"HEAD:{path}"])
+        old = "" if code == "??" or code.startswith("A") else _run(["git", "-C", root, "show", f"HEAD:{path}"])
         if len(suppress.parse(source)) > len(suppress.parse(old)):
             signs.append(f"added suppression comments in {path}")
         if generated_code.is_generated(path, source) and not generated_code.is_generated(path, old):

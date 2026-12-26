@@ -84,5 +84,15 @@ class ShallowHistoryIsReportedTest(Base):
         self.assertIn("shallow", result["warnings"][0])
 
 
+class StagedThenEditedNewFileTest(Base):
+    def test_staged_then_edited_new_file(self):
+        _write(self.root, "a.py", "x = 1\n")
+        _git_repo(self.root)
+        _write(self.root, "b.py", "y = 1\n")
+        self.git("add", "b.py")
+        _write(self.root, "b.py", "y = 2\n")
+        self.assertEqual(grade.gaming_signs(self.root), [])
+
+
 if __name__ == "__main__":
     unittest.main()

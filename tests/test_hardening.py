@@ -284,5 +284,11 @@ class UnusableCacheDoesNotLoseTheGradeTest(Base):
         self.assertIsNotNone(result["summary"])
 
 
+class OldResultsWithoutALetterStillCompareTest(Base):
+    def test_old_results_without_a_letter_still_compare(self):
+        old = {"a/b": {"target": "a/b", "summary": {"overall": {"score": 70.0}}}}
+        self.assertIn("70.0 -> ", grade_report.render_changes([_sample()], old))
+
+
 if __name__ == "__main__":
     unittest.main()

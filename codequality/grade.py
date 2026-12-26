@@ -11,6 +11,7 @@ Cloning (and `--owner`, via `gh`) uses the network; scoring does not.
 """
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -314,12 +315,12 @@ def is_stale(result, today=None):
     return bool(day) and ((today or date.today()) - date.fromisoformat(day)).days > 730
 
 
-def _extra_checks(result, root, history, vulns, ci_slug):
+def _extra_checks(result, root, history, vulns, ci_slug, exclude=()):
     """The opt-in checks; a failed lookup is reported, not fatal."""
     summary = result["summary"]
     if not summary:
         return result
-    wanted = [(history, "history", grade_extras.check_history, root),
+    wanted = [(history, "history", functools.partial(grade_extras.check_history, exclude=exclude), root),
               (vulns, "vulnerabilities", grade_extras.check_vulnerabilities, root),
               (ci_slug, "CI status", grade_extras.check_ci, ci_slug)]
     for enabled, label, check, argument in wanted:
@@ -349,7 +350,7 @@ def grade_target(target, ref=None, jobs=0, timeout=None, exclude=(), cache=None,
         root = os.path.abspath(target)
         result = {"target": target, "commit": _head_sha(root), "summary": _grade_directory(root, jobs, exclude),
                   "last_commit": _last_commit_date(root)}
-        return _extra_checks(result, root, history, vulns, None)
+        return _extra_checks(result, root, history, vulns, None, exclude)
 
     with tempfile.TemporaryDirectory(prefix="codequality-grade-") as tmp:
         root = os.path.join(tmp, "repo")
@@ -366,7 +367,7 @@ def grade_target(target, ref=None, jobs=0, timeout=None, exclude=(), cache=None,
             summary["root"] = target
         result = {"target": target, "commit": _head_sha(root), "summary": summary,
                   "last_commit": _last_commit_date(root)}
-        return _extra_checks(result, root, history, vulns, _github_slug(target) if ci_status else None)
+        return _extra_checks(result, root, history, vulns, _github_slug(target) if ci_status else None, exclude)
 
 
 def rank(results, by="score"):

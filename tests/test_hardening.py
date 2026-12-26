@@ -54,7 +54,7 @@ class HistorySurvivesRefTest(Base):
         self.git("branch", "other")
         seen = []
         with mock.patch.object(grade.grade_extras, "check_history",
-                               side_effect=lambda summary, root: seen.append(
+                               side_effect=lambda summary, root, **kw: seen.append(
                                    subprocess.run(["git", "-C", root, "rev-list", "--count", "HEAD"],
                                                   capture_output=True, text=True).stdout.strip())):
             grade.grade_target("file://" + self.root, ref="other", jobs=1, history=True)
@@ -294,6 +294,17 @@ class BriefFilesMustBePositiveTest(Base):
     def test_brief_files_must_be_positive(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             cli.build_parser().parse_args(["grade", "a/b", "--brief-files", "-1"])
+
+
+class HistoryRespectsExcludeTest(Base):
+    def test_history_respects_exclude(self):
+        _write(self.root, "a.py", "x = 1\n")
+        _write(self.root, "fixture.py", "api_token = 'a1b2c3d4e5f6g7h8'\n")
+        _git_repo(self.root)
+        _write(self.root, "fixture.py", "api_token = None\n")
+        self.git("commit", "-qam", "drop")
+        summary = grade.grade_target(self.root, jobs=1, history=True, exclude=["fixture.py"])["summary"]
+        self.assertNotIn("secret-in-history", [i["symbol"] for i in summary["issues"]])
 
 
 if __name__ == "__main__":

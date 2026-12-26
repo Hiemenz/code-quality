@@ -1052,8 +1052,9 @@ def cmd_scan(args):
 def _grade_one(target, args):
     try:
         return grade.grade_target(target, ref=args.ref, jobs=args.jobs)
-    except grade.GradeError as e:
-        return {"target": target, "commit": None, "summary": None, "error": str(e)}
+    except Exception as e:  # one broken repo must not abort the whole batch
+        error = str(e) if isinstance(e, grade.GradeError) else f"{type(e).__name__}: {e}"
+        return {"target": target, "commit": None, "summary": None, "error": error}
 
 
 def _grade_exit_code(results, fail_under):

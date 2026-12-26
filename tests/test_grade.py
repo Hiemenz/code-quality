@@ -81,5 +81,14 @@ class SyntaxWarningsAreSilencedTest(GradeTest.Base):
         self.assertEqual([w for w in seen if issubclass(w.category, SyntaxWarning)], [])
 
 
+class CrashInOneRepoIsReportedTest(GradeTest.Base):
+    def test_crash_in_one_repo_is_reported(self):
+        out = os.path.join(self.root, "out.txt")
+        with mock.patch.object(grade, "grade_target", side_effect=RecursionError("deep")):
+            self.assertEqual(cli.main(["grade", "a/b", "-o", out]), 2)
+        with open(out, encoding="utf-8") as f:
+            self.assertIn("RecursionError", f.read())
+
+
 if __name__ == "__main__":
     unittest.main()

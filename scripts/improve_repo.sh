@@ -32,6 +32,7 @@ rounds=${ROUNDS:-1}
 goal=${TARGET:-A}
 score_of() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["summary"]["overall"]["score"])' "$1"; }
 
+rm -rf "$work/brief"
 echo "== Before"
 cq grade "$repo" --brief "$work/brief" --save "$work/before.json"
 

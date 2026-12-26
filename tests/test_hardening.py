@@ -162,5 +162,22 @@ class FailedDigestRunDoesNotPostOldResultsTest(Base):
         self.assertNotEqual(done.returncode, 0)
 
 
+class ImproveScriptReusesAWorkDirTest(Base):
+    def test_improve_script_reuses_a_work_dir(self):
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "improve_repo.sh")
+        os.mkdir(self.path("bin"))
+        _write(self.path("bin"), "claude", "#!/bin/sh\ncat >/dev/null\n")
+        os.chmod(self.path("bin", "claude"), 0o755)
+        os.mkdir(self.path("src"))
+        _write(self.path("src"), "a.py", CODE)
+        _git_repo(self.path("src"))
+        os.makedirs(self.path("work", "brief"))
+        _write(self.path("work", "brief"), "stale.md", "old")
+        env = dict(os.environ, PATH=self.path("bin") + os.pathsep + os.environ["PATH"])
+        done = subprocess.run(["bash", script, "file://" + self.path("src"), self.path("work")],
+                              capture_output=True, text=True, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

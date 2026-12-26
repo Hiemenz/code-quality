@@ -5,6 +5,8 @@ import html
 import io
 import json
 
+from codequality.grade import next_steps
+
 
 def weakest_category(summary):
     name, cat = min(summary["categories"].items(), key=lambda kv: (kv[1]["score"], kv[0]))
@@ -29,9 +31,22 @@ def render_table(results):
             lines.append(f"  {name:<15}{cat['score']:>6}")
         lines.append("  coverage          n/a (not measured)")
         lines.append(f"\nSize: {_size(results[0]['summary'])}")
+        if results[0]["summary"].get("note"):
+            lines.append(f"Note: {results[0]['summary']['note']}")
         languages = results[0]["summary"].get("languages", {})
         if languages:
             lines.append("Languages: " + ", ".join(f"{k} {v}" for k, v in languages.items()))
+    return "\n".join(lines)
+
+
+def render_next_steps(results):
+    """What each repo should change first, and roughly what it's worth."""
+    lines = []
+    for r in results:
+        steps = next_steps(r["summary"]) if r.get("summary") else []
+        if steps:
+            lines.append(f"\nNext for {r['target']}:")
+            lines += [f"  +{points:<5} {advice}" for points, advice in steps]
     return "\n".join(lines)
 
 
@@ -98,9 +113,54 @@ def render_changes(results, previous):
         old = (previous.get(r["target"]) or {}).get("summary")
         if old:
             was = old["overall"]["score"]
-            lines.append(f"  {new - was:+6.1f}  {was} -> {new}  {r['target']}")
+            before, after = old["overall"]["grade"], r["summary"]["overall"]["grade"]
+            lines.append(f"  {new - was:+6.1f}  {before} {was} -> {after} {new}  {r['target']}")
         else:
             lines.append(f"     new  {new}  {r['target']}")
+    return "\n".join(lines)
+
+
+_SECRET_SYMBOLS = ("hardcoded-secret", "committed-secret-file")
+
+
+def _secrets_by_file(result):
+    """Secret finding counts per file; counts survive line numbers moving."""
+    counts = {}
+    for issue in ((result or {}).get("summary") or {}).get("issues", []):
+        if issue["symbol"] in _SECRET_SYMBOLS:
+            counts[issue["file"]] = counts.get(issue["file"], 0) + 1
+    return counts
+
+
+def render_digest(results, previous):
+    """Short summary for a chat channel: what moved and any new secrets."""
+    graded = [r for r in results if r.get("summary")]
+    if not graded:
+        return "Code quality digest: nothing to grade."
+    average = sum(r["summary"]["overall"]["score"] for r in graded) / len(graded)
+    lines = [f"Code quality digest: {len(graded)} repos, average {average:.1f}"]
+    moves, leaks = [], []
+    for r in graded:
+        old = (previous or {}).get(r["target"])
+        if old and old.get("summary"):
+            change = r["summary"]["overall"]["score"] - old["summary"]["overall"]["score"]
+            if abs(change) >= 0.5:
+                moves.append((change, r["target"]))
+        before = _secrets_by_file(old)
+        # Without a baseline nothing is "new"; the first run just counts them.
+        if previous:
+            leaks += [f"{r['target']}: {path}" for path, n in _secrets_by_file(r).items() if n > before.get(path, 0)]
+    if previous is None:
+        flagged = sum(bool(_secrets_by_file(r)) for r in graded)
+        lines.append(f"First run. {flagged} repos have possible secrets.")
+    if leaks:
+        lines += ["New possible secrets:"] + [f"  {leak}" for leak in leaks[:10]]
+    for title, chosen in (("Better", sorted((m for m in moves if m[0] > 0), reverse=True)),
+                          ("Worse", sorted(m for m in moves if m[0] < 0))):
+        if chosen:
+            lines += [f"{title}:"] + [f"  {change:+.1f} {target}" for change, target in chosen[:5]]
+    lines += ["Lowest:"] + [f"  {r['summary']['overall']['score']} {r['target']}" for r in
+                            sorted(graded, key=lambda r: r["summary"]["overall"]["score"])[:3]]
     return "\n".join(lines)
 
 

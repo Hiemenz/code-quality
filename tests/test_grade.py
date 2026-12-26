@@ -8,7 +8,8 @@ import unittest
 import warnings
 from unittest import mock
 
-from codequality import cli, grade, grade_report, practices
+from codequality import cli, grade, grade_report, grade_setup, practices
+from codequality.analyzers import secrets
 
 CODE = "def run(x):\n    return eval(x)  # codequality: ignore\n"
 
@@ -232,7 +233,7 @@ class SaveAndLoadTest(GradeTest.Base):
 class ChangesSinceLastRunTest(GradeTest.Base):
     def test_changes_since_last_run(self):
         text = grade_report.render_changes([_sample(score=80.0), _sample("c/d")], {"a/b": _sample(score=75.0)})
-        self.assertIn("+5.0  75.0 -> 80.0  a/b", text)
+        self.assertIn("+5.0  C 75.0 -> C 80.0  a/b", text)
         self.assertIn("new  75.0  c/d", text)
 
 
@@ -350,6 +351,68 @@ class PracticesTest(Base):
         result = grade.grade_target(self.root, jobs=1)
         self.assertLess(result["summary"]["overall"]["score"], 90)
         self.assertIn("## Repo practices", grade.render_brief(result))
+
+
+class SecretReferenceTest(unittest.TestCase):
+    def test_pointers_are_not_secrets_but_keys_are(self):
+        for value, name in [("https://a.example.com/oauth/token", "TOKEN_URL"), (".cache/token.json", "TOKEN_FILE"),
+                            ("X-Auth-Token", "TOKEN_HEADER")]:
+            self.assertTrue(secrets.is_reference(value, name), name)
+        opaque = "a1b2c3d4e5" * 3
+        for value, name in [(opaque, "access_token"), ("https://hooks.example.com/services/" + opaque, "token_url"),
+                            ("https://user:pw@example.com", "password"), ("hunter2hunter2", "password")]:
+            self.assertFalse(secrets.is_reference(value, name), value)
+
+
+class TinyRepoTest(GradeTest.Base):
+    def test_a_few_findings_do_not_zero_a_tiny_repo(self):
+        _write(self.root, "a.py", "import os\nimport sys\n")
+        summary = grade.grade_target(self.root, jobs=1)["summary"]
+        self.assertGreater(summary["categories"]["style"]["score"], 80)
+
+
+class CopyrightNoteTest(GradeTest.Base):
+    def test_mostly_one_holder_is_noted(self):
+        for n in range(5):
+            _write(self.root, f"m{n}.py", "# Copyright 2004-2023 Acme Group.\nx = 1\n")
+        self.assertIn("Acme Group", grade.grade_target(self.root, jobs=1)["summary"]["note"])
+
+
+class NextStepsTest(GradeTest.Base):
+    def test_biggest_wins_are_listed_first(self):
+        _write(self.root, "a.py", "x = 1\n")
+        result = grade.grade_target(self.root, jobs=1)
+        steps = grade.next_steps(result["summary"])
+        self.assertEqual(steps[0][1], "Add a test file with real assertions")
+        self.assertIn("Next for", grade_report.render_next_steps([result]))
+
+
+class SetupGradeTest(GradeTest.Base):
+    def test_writes_workflow_and_badge_once(self):
+        _write(self.root, "README.md", "# Demo\n\ntext\n")
+        _git_repo(self.root)
+        subprocess.run(["git", "-C", self.root, "remote", "add", "origin", "git@github.com:o/r.git"], check=True)
+        self.assertEqual(len(grade_setup.setup(self.root)), 2)
+        with open(os.path.join(self.root, "README.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertTrue(text.startswith("# Demo\n\n![code quality]"))
+        with self.assertRaises(ValueError):
+            grade_setup.setup(self.root)
+        self.assertEqual(grade_setup.setup(self.root, force=True), [grade_setup.WORKFLOW_PATH])
+
+
+class DigestTest(unittest.TestCase):
+    def test_reports_moves_and_new_secrets(self):
+        new = _sample(score=60.0)
+        new["summary"]["issues"].append({"file": "k.py", "symbol": "hardcoded-secret"})
+        text = grade_report.render_digest([new], {"a/b": _sample(score=75.0)})
+        self.assertIn("Worse:\n  -15.0 a/b", text)
+        self.assertIn("a/b: k.py", text)
+        self.assertIn("First run. 1 repos", grade_report.render_digest([new], None))
+
+    def test_script_parses(self):
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "weekly_digest.sh")
+        self.assertEqual(subprocess.run(["bash", "-n", script]).returncode, 0)
 
 
 if __name__ == "__main__":

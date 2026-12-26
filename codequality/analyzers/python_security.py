@@ -9,7 +9,7 @@ otherwise fully part of the same AST-based analysis pass.
 import ast
 
 from codequality.analyzers.base import Issue
-from codequality.analyzers.secrets import SECRET_NAME_RE, is_placeholder
+from codequality.analyzers.secrets import SECRET_NAME_RE, is_placeholder, is_reference
 from codequality.property_scaffold import is_test_file
 
 _SHELL_CALLS = {"subprocess.run", "subprocess.call", "subprocess.Popen", "subprocess.check_call",
@@ -185,7 +185,7 @@ def _hardcoded_secret_issue(node, path):
         return None
     if not (isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
         return None
-    if is_placeholder(node.value.value):
+    if is_placeholder(node.value.value) or is_reference(node.value.value, name):
         return None
     return Issue(path, node.lineno, "security", "error", "hardcoded-secret",
                  f"'{name}' looks like a hardcoded secret")

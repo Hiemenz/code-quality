@@ -17,6 +17,27 @@ and `pr-comment` explicitly posts
 findings to a GitHub PR via the `gh` CLI, and only when you pass `--post`.
 Both happen only when you run those commands.)
 
+## Quick start
+
+No install needed (requires [uv](https://docs.astral.sh/uv/)):
+
+```console
+$ uvx --from git+https://github.com/Hiemenz/code-quality.git codequality grade owner/repo
+Grade   Score  Commit   Weakest             Repo
+D        65.9  21400786 security 0          owner/repo
+
+Next for owner/repo:
+  +12.0  Fix the security findings
+  +6.0   Add a test file with real assertions
+```
+
+(Output trimmed and illustrative. `codequality` on PyPI is a different,
+unrelated project, so don't `pip install codequality`.)
+
+To show a repo's grade on its README and pull requests, run
+`codequality setup-grade path/to/repo`. For a weekly Slack summary of all
+your repos, see `scripts/weekly_digest.sh`.
+
 Two modes:
 
 - **`scan`** — score the whole repository. Use this to track overall

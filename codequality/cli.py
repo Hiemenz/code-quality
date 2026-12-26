@@ -9,7 +9,7 @@ from codequality import (
     commit_lint, compliance,
     complexity_coverage_risk, complexity_regression_diff, complexity_trend, config_drift, config_validate, conventions,
     dead_code_confidence,
-    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, grade, grade_report, hallucination_metrics,
+    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, grade, grade_report, grade_setup, hallucination_metrics,
     history_secrets, hotspots, large_files, migration_check, mutation, orphaned_config, ownership, pipeline,
     pr_comment, project_init, property_scaffold, report_compare, suppression_debt, todo_age,
 )
@@ -82,6 +82,24 @@ def _add_common_args(p):
     )
 
 
+def cmd_setup_grade(args):
+    """Handle `codequality setup-grade`: write the badge and PR workflow."""
+    try:
+        changed = grade_setup.setup(os.path.abspath(args.path), force=args.force)
+    except (ValueError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print("Wrote " + ", ".join(changed) + ". Review, commit and push them to turn on the badge.")
+    print("Note: the badge image only loads for public repos; PR comments work either way.")
+    return 0
+
+
+def _add_setup_grade_subparser(sub):
+    p = sub.add_parser("setup-grade", help="Add a grade badge and PR grade comment to a repo")
+    p.add_argument("path", nargs="?", default=".", help="Repo to set up (default: .)")
+    p.add_argument("--force", action="store_true", help="Replace an existing workflow")
+
+
 def _add_grade_subparser(sub):
     p = sub.add_parser(
         "grade", help="Grade repos by owner/repo, git URL or path, ignoring their own config",
@@ -107,6 +125,8 @@ def _add_grade_subparser(sub):
     p.add_argument("--repo-jobs", type=int, default=1, metavar="N", help="Grade N repos at once (each then uses one process)")
     p.add_argument("--brief-files", type=int, default=15, metavar="N", help="Files listed in each brief (default: 15)")
     p.add_argument("--check-gaming", action="store_true", help="For local checkouts: exit 1 if uncommitted changes game the score")
+    p.add_argument("--why", action="store_true", help="Show what to fix first (always shown for one repo)")
+    p.add_argument("--digest", action="store_true", help="Short change summary for chat (use with --compare)")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -955,6 +975,7 @@ def build_parser():
 
     _add_scan_diff_subparsers(sub)
     _add_grade_subparser(sub)
+    _add_setup_grade_subparser(sub)
     _add_trend_subparser(sub)
     _add_baseline_subparser(sub)
     _add_churn_subparser(sub)
@@ -1091,10 +1112,16 @@ def _grade_outputs(results, previous, args):
     """Print the results and write whatever files were asked for."""
     text = grade_report.RENDERERS[args.format](results)
     if args.format == "text":
+        if args.why or len(results) == 1:
+            text += "\n" + grade_report.render_next_steps(results)
         if args.top > 0:
             text += "\n" + grade_report.render_top_findings(results, args.top)
         if previous is not None:
             text += "\n\n" + grade_report.render_changes(results, previous)
+    if args.format == "markdown" and previous is not None:
+        text += "\n\n```\n" + grade_report.render_changes(results, previous) + "\n```"
+    if args.digest:
+        text = grade_report.render_digest(results, previous)
     _emit(text, args.output)
     if args.save:
         grade.save_results(results, args.save)
@@ -1876,6 +1903,7 @@ _COMMANDS = {
     "explain": cmd_explain,
     "scan": cmd_scan,
     "grade": cmd_grade,
+    "setup-grade": cmd_setup_grade,
     "diff": cmd_diff,
     "trend": cmd_trend,
     "baseline": cmd_baseline,

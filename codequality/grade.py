@@ -27,7 +27,7 @@ from codequality.scorer import CategoryResult, compute_scores, grade as letter_f
 _SLUG_RE = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
 _URL_RE = re.compile(r"^(https://|ssh://|file://|git@)")
 _MAX_BRIEF_FILES = 15
-_PROFILE = 2  # bump whenever `grade` scores differently
+_PROFILE = 3  # bump whenever `grade` scores differently
 _MAX_ISSUES_PER_FILE = 10
 _SEVERITY_RANK = {"error": 0, "warn": 1, "info": 2}
 
@@ -152,6 +152,7 @@ def _fixed_config(exclude=()):
     return Config({
         "weights": dict(DEFAULT_CONFIG["weights"], coverage=0),
         "honor_suppressions": False,
+        "density_floor_loc": 300,
         "exclude": list(exclude),
     })
 
@@ -174,6 +175,32 @@ def _languages(file_metrics):
     for fm in file_metrics:
         totals[fm.language] = totals.get(fm.language, 0) + fm.loc
     return dict(sorted(totals.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+_COPYRIGHT_RE = re.compile(r"copyright\s+(?:\(c\)\s*|©\s*)?(?:\d{4}(?:\s*[-,]\s*\d{4})*[,\s]+)?([A-Za-z][\w .&-]{2,40})",
+                           re.IGNORECASE)
+
+
+def copyright_note(root, file_metrics):
+    """A warning when most source files carry one copyright holder's header,
+    which often means the repo is a copy of someone else's project.
+    """
+    holders = {}
+    for fm in file_metrics:
+        try:
+            with open(os.path.join(root, fm.path), encoding="utf-8", errors="replace") as f:
+                match = _COPYRIGHT_RE.search(f.read(600))
+        except OSError:
+            continue
+        if match:
+            holder = match.group(1).strip(" .")
+            holders[holder] = holders.get(holder, 0) + 1
+    if not holders:
+        return None
+    holder, count = max(holders.items(), key=lambda kv: kv[1])
+    if count < 5 or count * 2 < len(file_metrics):
+        return None
+    return f"{count} of {len(file_metrics)} files are copyright {holder}; this may be third-party code"
 
 
 def _add_practices(result, root):
@@ -206,6 +233,7 @@ def _grade_directory(root, jobs, exclude=()):
     summary["issues"] = [i.to_dict() for i in practice_issues] + summary["issues"]
     summary["languages"] = _languages(file_metrics)
     summary["test_commands"] = detect_test_commands(root)
+    summary["note"] = copyright_note(root, file_metrics)
     return summary
 
 
@@ -296,6 +324,44 @@ def points_lost(summary):
     total = sum(c["weight"] for c in categories.values()) or 1
     lost = [(name, (100 - c["score"]) * c["weight"] / total) for name, c in categories.items()]
     return sorted(lost, key=lambda kv: (-kv[1], kv[0]))
+
+
+_PRACTICE_STEPS = {
+    "no-tests": ("Add a test file with real assertions", 30),
+    "no-readme": ("Add a README", 20),
+    "thin-readme": ("Expand the README", 10),
+    "no-ci": ("Add a CI workflow", 15),
+    "no-license": ("Add a license file", 5),
+    "no-gitignore": ("Add a .gitignore", 5),
+    "committed-secret-file": ("Remove tracked secret files and revoke the keys", 40),
+    "committed-artifacts": ("Stop tracking build output and vendored packages", 15),
+    "large-file": ("Move large files out of git", 10),
+    "no-lockfile": ("Commit a lockfile", 10),
+}
+_CATEGORY_STEPS = {
+    "complexity": "Split the most complex functions",
+    "structure": "Shorten long functions and files and flatten deep nesting",
+    "duplication": "Merge duplicated blocks",
+    "documentation": "Add docstrings to public functions and modules",
+    "style": "Fix style findings (run `codequality fix` first)",
+    "security": "Fix the security findings",
+    "correctness": "Fix the likely bugs and add missing tests",
+}
+
+
+def next_steps(summary, count=3):
+    """The `count` changes worth the most overall points, as (points, advice)."""
+    categories = summary["categories"]
+    total = sum(c["weight"] for c in categories.values()) or 1
+    steps = [(lost, _CATEGORY_STEPS[name]) for name, lost in points_lost(summary) if name in _CATEGORY_STEPS]
+    share = categories.get("practices", {}).get("weight", 0) / total
+    steps += [
+        (_PRACTICE_STEPS[i["symbol"]][1] * share, _PRACTICE_STEPS[i["symbol"]][0])
+        for i in summary["issues"] if i.get("category") == "practices"
+    ]
+    # Leaked secrets come first whatever they're worth.
+    steps.sort(key=lambda s: ("revoke" not in s[1], -s[0], s[1]))
+    return [(round(points, 1), advice) for points, advice in steps[:count] if points >= 0.5]
 
 
 def render_brief(result, max_files=_MAX_BRIEF_FILES):

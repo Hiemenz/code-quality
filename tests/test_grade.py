@@ -160,5 +160,12 @@ class CsvFormatTest(GradeTest.Base):
         self.assertEqual(grade_report.render_csv([_sample()]).splitlines()[1], "C,75.0,ffffffff,a/b")
 
 
+class HtmlIsEscapedTest(GradeTest.Base):
+    def test_html_is_escaped(self):
+        page = grade_report.render_html([_sample(target="<script>")])
+        self.assertNotIn("<script>", page)
+        self.assertIn("&lt;script&gt;", page)
+
+
 if __name__ == "__main__":
     unittest.main()

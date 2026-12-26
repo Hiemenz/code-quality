@@ -1,6 +1,7 @@
 """Output formats for `codequality grade` results."""
 
 import csv
+import html
 import io
 import json
 
@@ -46,7 +47,21 @@ def render_csv(results):
     return out.getvalue().rstrip("\n")
 
 
+def render_html(results):
+    """Self-contained leaderboard page; every value is escaped."""
+    rows = "".join(
+        "<tr>" + "".join(f"<td>{html.escape(str(c))}</td>" for c in _row(r)) + "</tr>" for r in results
+    )
+    return (
+        "<!doctype html><meta charset=utf-8><title>Code quality grades</title>"
+        "<style>body{font-family:sans-serif}td,th{padding:4px 12px;text-align:left}</style>"
+        "<h1>Code quality grades</h1><table><tr><th>Grade<th>Score<th>Commit<th>Repo</tr>"
+        f"{rows}</table>"
+    )
+
+
 RENDERERS = {
+    "html": render_html,
     "csv": render_csv,
     "text": render_table,
     "markdown": render_markdown,

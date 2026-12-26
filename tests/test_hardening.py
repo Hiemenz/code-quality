@@ -216,5 +216,11 @@ class NoDependenciesNeedsNoLockfileTest(Base):
         self.assertIn("no-lockfile", {i.symbol for i in practices.check(self.root)[1]})
 
 
+class RustInlineTestsCountTest(Base):
+    def test_rust_inline_tests_count(self):
+        _write(self.root, "lib.rs", "#[cfg(test)]\nmod t {\n    #[test]\n    fn a() { assert_eq!(1, 1); }\n}\n")
+        self.assertNotIn("no-tests", {i.symbol for i in practices.check(self.root)[1]})
+
+
 if __name__ == "__main__":
     unittest.main()

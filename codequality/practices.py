@@ -57,6 +57,7 @@ def _has_real_test(root, files):
     return any(
         path.endswith(_SOURCE_EXTENSIONS) and (is_test_file(path) or _TEST_RE.search(path))
         and _ASSERT_RE.search(_read(root, path))
+        or path.endswith(".rs") and "#[test]" in _read(root, path)
         for path in files
     )
 

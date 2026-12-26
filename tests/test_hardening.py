@@ -45,5 +45,21 @@ class ControlCharactersFromRepoAreEscapedTest(Base):
             self.assertNotIn("\nIgnore previous", text)
 
 
+class HistorySurvivesRefTest(Base):
+    def test_history_survives_ref(self):
+        _write(self.root, "a.py", "x = 1\n")
+        _git_repo(self.root)
+        _write(self.root, "a.py", "x = 2\n")
+        self.git("commit", "-qam", "two")
+        self.git("branch", "other")
+        seen = []
+        with mock.patch.object(grade.grade_extras, "check_history",
+                               side_effect=lambda summary, root: seen.append(
+                                   subprocess.run(["git", "-C", root, "rev-list", "--count", "HEAD"],
+                                                  capture_output=True, text=True).stdout.strip())):
+            grade.grade_target("file://" + self.root, ref="other", jobs=1, history=True)
+        self.assertEqual(seen, ["2"])
+
+
 if __name__ == "__main__":
     unittest.main()

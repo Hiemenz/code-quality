@@ -340,7 +340,7 @@ def grade_target(target, ref=None, jobs=0, timeout=None, exclude=(), cache=None,
         if ref:
             if ref.startswith("-"):
                 raise GradeError(f"invalid ref: {ref}")
-            _run(["git", "-C", root, "fetch", "--quiet", "--depth", "1", "origin", ref], timeout)
+            _run(["git", "-C", root, "fetch", "--quiet", *depth, "origin", ref], timeout)
             _run(["git", "-C", root, "checkout", "--quiet", "FETCH_HEAD"])
         summary = _cached_grade(root, jobs, exclude, cache, target)
         if summary:

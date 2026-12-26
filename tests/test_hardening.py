@@ -140,5 +140,13 @@ class TruncatedOwnerListWarnsTest(Base):
         self.assertIn("--limit", err.getvalue())
 
 
+class RequirementErrorNamesTheProblemTest(Base):
+    def test_requirement_error_names_the_problem(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            cli.build_parser().parse_args(["grade", "a/b", "--require", "speed=1"])
+        self.assertIn("unknown category: speed", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

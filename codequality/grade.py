@@ -10,6 +10,7 @@ is left out of the average instead of counting as 100.
 Cloning (and `--owner`, via `gh`) uses the network; scoring does not.
 """
 
+import argparse
 import hashlib
 import json
 import os
@@ -65,7 +66,7 @@ def parse_requirement(text):
     """`security=80` -> ("security", 80.0); raises ValueError otherwise."""
     name, _, minimum = text.partition("=")
     if name not in (*DEFAULT_CONFIG["weights"], "practices") or name == "coverage":
-        raise ValueError(f"unknown category: {name}")
+        raise argparse.ArgumentTypeError(f"unknown category: {name}")
     return name, float(minimum)
 
 

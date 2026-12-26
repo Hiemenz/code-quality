@@ -19,6 +19,15 @@ project follows semantic versioning.
   `improve_repo.sh` can run several rounds (`ROUNDS`, `TARGET`).
 - `grade` scores a `practices` category from tracked files (tests, README,
   CI, committed secrets and more). `scan` and `diff` are unchanged.
+- `grade` says what to fix first (`--why`), notes likely third-party code,
+  is less harsh on tiny repos, and has a `--digest` summary
+  (`scripts/weekly_digest.sh`).
+- `codequality setup-grade` adds a README badge and a pull request comment.
+
+### Fixed
+
+- Plain URLs, file names and header names are no longer reported as
+  hardcoded secrets.
 - `codequality fix` gains four AST-guided rules — twelve total, up from
   eight. Unlike the existing line-edit rules, these parse the file once
   and splice at exact node offsets, so a lookalike inside a string

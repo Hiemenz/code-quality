@@ -38,7 +38,8 @@ scripts/improve_repo.sh owner/repo               # have Claude Code work the bri
 
 `grade` uses one fixed profile: the target's config file and inline
 `codequality: ignore` comments are not honored, and coverage is left out
-because it isn't measured. So a `grade` score can differ from a `scan` score.
+because it isn't measured. It adds a `practices` category (tests, README, CI, license,
+`.gitignore`, lockfile, committed secrets, build output or large files). So a `grade` score can differ from a `scan` score.
 Cloning and `--owner` use the network. `--brief` writes a Markdown list of
 findings, worst files first, for a person or coding agent to fix.
 `improve_repo.sh` runs that agent (an LLM, outside the scanner), re-grades,

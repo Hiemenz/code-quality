@@ -18,15 +18,16 @@ import subprocess
 import tempfile
 import warnings
 
-from codequality import __version__, generated_code, suppress
+from codequality import __version__, generated_code, practices, suppress
 from codequality.config import DEFAULT_CONFIG, Config
 from codequality.report import build_summary, render_badge
 from codequality.scanner import discover_files, scan_repo
-from codequality.scorer import compute_scores
+from codequality.scorer import CategoryResult, compute_scores, grade as letter_for
 
 _SLUG_RE = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
 _URL_RE = re.compile(r"^(https://|ssh://|file://|git@)")
 _MAX_BRIEF_FILES = 15
+_PROFILE = 2  # bump whenever `grade` scores differently
 _MAX_ISSUES_PER_FILE = 10
 _SEVERITY_RANK = {"error": 0, "warn": 1, "info": 2}
 
@@ -62,7 +63,7 @@ def clone_url(target):
 def parse_requirement(text):
     """`security=80` -> ("security", 80.0); raises ValueError otherwise."""
     name, _, minimum = text.partition("=")
-    if name not in DEFAULT_CONFIG["weights"] or name == "coverage":
+    if name not in (*DEFAULT_CONFIG["weights"], "practices") or name == "coverage":
         raise ValueError(f"unknown category: {name}")
     return name, float(minimum)
 
@@ -175,6 +176,19 @@ def _languages(file_metrics):
     return dict(sorted(totals.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
+def _add_practices(result, root):
+    """Fold the repo-level practices category into the code score. Returns
+    the practice findings, which join the report's issue list.
+    """
+    score, issues = practices.check(root)
+    weight = sum(c.weight for c in result.categories.values())
+    overall = (result.overall * weight + score * practices.WEIGHT) / (weight + practices.WEIGHT)
+    result.overall = round(overall, 1)
+    result.grade = letter_for(result.overall)  # from the shown number, so 60.0 is never an F
+    result.categories["practices"] = CategoryResult(score=score, weight=practices.WEIGHT)
+    return issues
+
+
 def _grade_directory(root, jobs, exclude=()):
     config = _fixed_config(exclude)
     if not discover_files(root, config.exclude, config.include_generic_languages):
@@ -185,8 +199,11 @@ def _grade_directory(root, jobs, exclude=()):
         file_metrics = scan_repo(root, config, jobs=jobs)
     if not sum(fm.loc for fm in file_metrics):
         return None
-    summary = build_summary(file_metrics, compute_scores(file_metrics, config), "scan", root)
-    del summary["categories"]["coverage"]
+    result = compute_scores(file_metrics, config)
+    del result.categories["coverage"]
+    practice_issues = _add_practices(result, root)
+    summary = build_summary(file_metrics, result, "scan", root)
+    summary["issues"] = [i.to_dict() for i in practice_issues] + summary["issues"]
     summary["languages"] = _languages(file_metrics)
     summary["test_commands"] = detect_test_commands(root)
     return summary
@@ -200,7 +217,7 @@ def _head_sha(root):
 
 
 def _cache_path(directory, target, commit, exclude):
-    key = json.dumps([target, commit, __version__, sorted(exclude)])
+    key = json.dumps([target, commit, __version__, sorted(exclude), _PROFILE])
     return os.path.join(directory, hashlib.sha256(key.encode()).hexdigest() + ".json")
 
 
@@ -309,8 +326,12 @@ def render_brief(result, max_files=_MAX_BRIEF_FILES):
     commands = summary.get("test_commands")
     if commands:
         lines += ["", "Likely test commands: " + ", ".join(f"`{c}`" for c in commands)]
+    repo_wide = [i for i in summary["issues"] if i.get("category") == "practices"]
+    if repo_wide:
+        lines += ["", "## Repo practices", ""]
+        lines += [f"- [{i['severity']}] {i['symbol']}: {i['message']} ({i['file']})" for i in repo_wide]
     lines += ["", "## Findings, worst files first"]
-    files = _issues_by_file(summary["issues"])
+    files = _issues_by_file([i for i in summary["issues"] if i.get("category") != "practices"])
     for path, issues in files[:max_files]:
         lines += ["", f"### {path}", ""]
         lines += [

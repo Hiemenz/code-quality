@@ -123,6 +123,14 @@ def gaming_signs(root):
     return signs
 
 
+_USERINFO_RE = re.compile(r"(?<=://)[^/@\s]+@")
+
+
+def redact(text):
+    """Drop `user:token@` from any URL in `text`; reports get shared."""
+    return _USERINFO_RE.sub("", text)
+
+
 def read_targets(path):
     """Targets listed one per line; blank lines and `#` comments ignored."""
     try:

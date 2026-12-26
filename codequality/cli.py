@@ -1095,12 +1095,16 @@ def cmd_scan(args):
 
 def _grade_one(target, args):
     try:
-        return grade.grade_target(target, ref=args.ref, jobs=args.jobs, timeout=args.timeout,
+        result = grade.grade_target(target, ref=args.ref, jobs=args.jobs, timeout=args.timeout,
                                   exclude=args.exclude, cache=args.cache,
                                   history=args.history, vulns=args.vulns, ci_status=args.ci_status)
+        result["target"] = grade.redact(result["target"])
+        if result.get("summary"):
+            result["summary"]["root"] = result["target"]
+        return result
     except Exception as e:  # one broken repo must not abort the whole batch
         error = str(e) if isinstance(e, grade.GradeError) else f"{type(e).__name__}: {e}"
-        return {"target": target, "commit": None, "summary": None, "error": error}
+        return {"target": grade.redact(target), "commit": None, "summary": None, "error": grade.redact(error)}
 
 
 def _grade_exit_code(results, args, failures):
@@ -1165,7 +1169,7 @@ def _grade_all(targets, args):
         results = (pool.map if pool else map)(_grade_one, targets, [args] * len(targets))
         for number, result in enumerate(results, start=1):
             if len(targets) > 1:
-                print(f"[{number}/{len(targets)}] {result['target']}", file=sys.stderr)
+                print(f"[{number}/{len(targets)}] {grade.redact(result['target'])}", file=sys.stderr)
             graded.append(result)
     finally:
         if pool:

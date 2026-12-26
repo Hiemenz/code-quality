@@ -1,0 +1,40 @@
+import argparse
+import contextlib
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from codequality import cli, grade, grade_extras, grade_report, grade_setup, grade_trend, practices
+from tests.test_grade import CODE, _git_repo, _sample, _write
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+
+    def path(self, *parts):
+        return os.path.join(self.root, *parts)
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                        "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+
+
+class CredentialsInUrlAreNotShownTest(Base):
+    def test_credentials_in_url_are_not_shown(self):
+        with mock.patch.object(grade, "_run", side_effect=grade.GradeError("fatal: https://bob:s3cr3t@example.com/x not found")):
+            out = self.path("o")
+            cli.main(["grade", "https://bob:s3cr3t@example.com/x", "-o", out, "--save", self.path("s")])
+        for name in ("o", "s"):
+            with open(self.path(name), encoding="utf-8") as f:
+                self.assertNotIn("s3cr3t", f.read())
+
+
+if __name__ == "__main__":
+    unittest.main()

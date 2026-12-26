@@ -262,5 +262,18 @@ class OtherReadmeFormatIsLeftAloneTest(Base):
         self.assertEqual(changed, [grade_setup.WORKFLOW_PATH])
 
 
+class DeadWorkerDoesNotLoseTheBatchTest(Base):
+    def test_dead_worker_does_not_lose_the_batch(self):
+        from concurrent.futures.process import BrokenProcessPool
+        class Dying:
+            def __init__(self, **kw): pass
+            def map(self, *a): raise BrokenProcessPool("killed")
+            def shutdown(self): pass
+        with mock.patch.object(cli, "ProcessPoolExecutor", Dying), \
+             mock.patch.object(grade, "grade_target", side_effect=lambda t, **kw: {"target": t, "summary": None}), \
+             contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(["grade", "a/b", "c/d", "--repo-jobs", "2", "-o", self.path("o")]), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

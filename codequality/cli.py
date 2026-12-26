@@ -3,6 +3,7 @@ import json
 import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 
 from codequality import (
     __version__, ai_report, annotation_coverage, api_diff, arch_conformance, baseline as baseline_mod, churn,
@@ -1172,6 +1173,21 @@ def _grade_targets(args):
     return list(dict.fromkeys(targets))
 
 
+def _surviving(pool, targets, args):
+    """A result per target, finishing the rest in this process if a worker is killed
+    (usually for running out of memory).
+    """
+    count = 0
+    try:
+        for result in (pool.map if pool else map)(_grade_one, targets, [args] * len(targets)):
+            count += 1
+            yield result
+    except BrokenProcessPool:
+        print("warning: a worker process died; continuing one repo at a time", file=sys.stderr)
+        for target in targets[count:]:
+            yield _grade_one(target, args)
+
+
 def _grade_all(targets, args):
     """Grade every target, in parallel across repos when --repo-jobs > 1."""
     pool = None
@@ -1180,8 +1196,7 @@ def _grade_all(targets, args):
         pool = ProcessPoolExecutor(max_workers=args.repo_jobs)
     graded = []
     try:
-        results = (pool.map if pool else map)(_grade_one, targets, [args] * len(targets))
-        for number, result in enumerate(results, start=1):
+        for number, result in enumerate(_surviving(pool, targets, args), start=1):
             if len(targets) > 1:
                 print(f"[{number}/{len(targets)}] {grade.redact(result['target'])}", file=sys.stderr)
             graded.append(result)

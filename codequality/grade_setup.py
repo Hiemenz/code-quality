@@ -59,8 +59,17 @@ jobs:
           uvx --from __PACKAGE__ codequality grade . --compare "$RUNNER_TEMP/base.json" \\
             --format markdown --output "$RUNNER_TEMP/grade.md"
           cat "$RUNNER_TEMP/grade.md" >> "$GITHUB_STEP_SUMMARY"
+          marker='<!-- codequality-grade -->'
+          { echo "$marker"; cat "$RUNNER_TEMP/grade.md"; } > "$RUNNER_TEMP/comment.md"
           # Pull requests from forks get a read-only token; the summary above still shows.
-          gh pr comment "$NUMBER" --body-file "$RUNNER_TEMP/grade.md" --edit-last --create-if-none || true
+          comments="repos/$GITHUB_REPOSITORY/issues"
+          id=$(gh api "$comments/$NUMBER/comments" --paginate \\
+            --jq ".[] | select(.body | startswith(\\"$marker\\")) | .id" | head -n 1) || true
+          if [ -n "$id" ]; then
+            gh api -X PATCH "$comments/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null || true
+          else
+            gh api "$comments/$NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null || true
+          fi
 """.replace("__PACKAGE__", _PACKAGE)
 
 

@@ -8,7 +8,7 @@ import unittest
 import warnings
 from unittest import mock
 
-from codequality import cli, grade, grade_report
+from codequality import cli, grade, grade_report, practices
 
 CODE = "def run(x):\n    return eval(x)  # codequality: ignore\n"
 
@@ -319,8 +319,37 @@ class RealResultRendersInEveryFormatTest(GradeTest.Base):
         for name, render in grade_report.RENDERERS.items():
             self.assertIn("a", render([result]), name)
         self.assertIn("1 files, 2 lines", grade_report.render_table([result]))
-        self.assertIn("dangerous-eval", grade_report.render_top_findings([result], 1))
+        self.assertIn("dangerous-eval", grade_report.render_top_findings([result], 10))
         self.assertIn("costs", grade.render_brief(result))
+
+
+class PracticesTest(Base):
+    def test_bare_repo_and_committed_secret_are_flagged(self):
+        _write(self.root, "a.py", "x = 1\n")
+        _write(self.root, ".env", "K=v\n")
+        score, issues = practices.check(self.root)
+        symbols = {i.symbol for i in issues}
+        self.assertTrue({"no-tests", "no-readme", "no-ci", "committed-secret-file"} <= symbols)
+        self.assertEqual(score, 0)
+
+    def test_ignored_files_do_not_count(self):
+        _write(self.root, ".gitignore", ".env\n")
+        _write(self.root, "a.py", "x = 1\n")
+        _git_repo(self.root)
+        _write(self.root, ".env", "K=v\n")
+        self.assertNotIn("committed-secret-file", {i.symbol for i in practices.check(self.root)[1]})
+
+    def test_empty_test_file_does_not_count(self):
+        _write(self.root, "test_a.py", "")
+        self.assertIn("no-tests", {i.symbol for i in practices.check(self.root)[1]})
+        _write(self.root, "test_a.py", "assert True\n")
+        self.assertNotIn("no-tests", {i.symbol for i in practices.check(self.root)[1]})
+
+    def test_practices_lower_the_grade_and_lead_the_brief(self):
+        _write(self.root, "a.py", '"""Doc."""\n')
+        result = grade.grade_target(self.root, jobs=1)
+        self.assertLess(result["summary"]["overall"]["score"], 90)
+        self.assertIn("## Repo practices", grade.render_brief(result))
 
 
 if __name__ == "__main__":

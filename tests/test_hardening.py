@@ -206,5 +206,15 @@ class PublicCertificateIsNotASecretTest(Base):
         self.assertIn("committed-secret-file", {i.symbol for i in practices.check(self.root)[1]})
 
 
+class NoDependenciesNeedsNoLockfileTest(Base):
+    def test_no_dependencies_needs_no_lockfile(self):
+        _write(self.root, "pyproject.toml", '[project]\nname = "x"\ndependencies = []\n')
+        _write(self.root, "go.mod", "module x\n\ngo 1.22\n")
+        _write(self.root, "package.json", '{"name": "x", "scripts": {}}')
+        self.assertNotIn("no-lockfile", {i.symbol for i in practices.check(self.root)[1]})
+        _write(self.root, "package.json", '{"dependencies": {"a": "^1"}}')
+        self.assertIn("no-lockfile", {i.symbol for i in practices.check(self.root)[1]})
+
+
 if __name__ == "__main__":
     unittest.main()

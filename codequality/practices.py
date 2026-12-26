@@ -80,6 +80,18 @@ def _missing_basics(root, files):
         yield "no-gitignore", 5, "info", ".", "No .gitignore"
 
 
+_DECLARES_RE = {
+    "package.json": r'"(devD|peerD|optionalD|d)ependencies"\s*:\s*\{\s*"',
+    "pyproject.toml": r"""(?m)^\s*(dependencies\s*=\s*\[\s*["']|\[tool\.poetry\.dependencies\])""",
+    "Cargo.toml": r"(?m)^\[(dev-|build-)?dependencies",
+    "go.mod": r"(?m)^require\b",
+}
+
+
+def _declares_dependencies(root, files, manifest):
+    return any(re.search(_DECLARES_RE[manifest], _read(root, p)) for p in files if os.path.basename(p) == manifest)
+
+
 def _committed_problems(root, files):
     """Things that are tracked but shouldn't be, or lack a companion."""
     secrets = [
@@ -96,7 +108,7 @@ def _committed_problems(root, files):
     if large:
         yield "large-file", 10, "warn", large[0], f"{len(large)} tracked file(s) over 5 MB"
     names = {os.path.basename(p) for p in files}
-    unpinned = [m for m, locks in _LOCKFILES.items() if m in names and not names & set(locks)]
+    unpinned = [m for m, locks in _LOCKFILES.items() if m in names and not names & set(locks) and _declares_dependencies(root, files, m)]
     if unpinned:
         yield "no-lockfile", 10, "warn", unpinned[0], f"{', '.join(unpinned)} has no lockfile"
 

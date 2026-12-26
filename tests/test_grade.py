@@ -428,5 +428,30 @@ class HistoryTest(GradeTest.Base):
         self.assertIn("secret-in-history", [i["symbol"] for i in summary["issues"]])
 
 
+class ExtrasTest(GradeTest.Base):
+    def test_failing_ci_costs_points_once_per_workflow(self):
+        _write(self.root, "a.py", "x = 1\n")
+        summary = grade.grade_target(self.root, jobs=1)["summary"]
+        before = summary["overall"]["score"]
+        runs = '[{"id":1,"name":"ci","result":"failure"},{"id":1,"name":"ci","result":"success"}]'
+        replies = [mock.Mock(returncode=0, stdout="main\n"), mock.Mock(returncode=0, stdout=runs)]
+        with mock.patch.object(grade_extras.subprocess, "run", side_effect=replies):
+            grade_extras.check_ci(summary, "o/r")
+        self.assertEqual(summary["issues"][0]["symbol"], "ci-failing")
+        self.assertLessEqual(summary["overall"]["score"], before)
+
+    def test_pinned_packages_from_lockfiles(self):
+        _write(self.root, "package-lock.json", '{"packages": {"": {}, "node_modules/a": {"version": "1.0.0"}}}')
+        _write(self.root, "requirements.txt", "django==2.0\nflask>=1\n")
+        self.assertEqual(grade_extras.pinned_packages(self.root), [("PyPI", "django", "2.0"), ("npm", "a", "1.0.0")])
+
+    def test_lookup_failure_is_a_warning(self):
+        _write(self.root, "a.py", "x = 1\n")
+        with mock.patch.object(grade_extras, "query_osv", side_effect=OSError("offline")):
+            result = grade.grade_target(self.root, jobs=1, vulns=True)
+        self.assertIn("offline", result["warnings"][0])
+        self.assertIsNotNone(result["summary"])
+
+
 if __name__ == "__main__":
     unittest.main()

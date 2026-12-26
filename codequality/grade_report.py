@@ -1,5 +1,7 @@
 """Output formats for `codequality grade` results."""
 
+import csv
+import io
 import json
 
 
@@ -36,7 +38,16 @@ def render_markdown(results):
     return "\n".join(lines)
 
 
+def render_csv(results):
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["grade", "score", "commit", "repo"])
+    writer.writerows(_row(r) for r in results)
+    return out.getvalue().rstrip("\n")
+
+
 RENDERERS = {
+    "csv": render_csv,
     "text": render_table,
     "markdown": render_markdown,
     "json": lambda results: json.dumps(results, indent=2),

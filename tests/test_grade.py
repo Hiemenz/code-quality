@@ -155,5 +155,10 @@ class MarkdownFormatTest(GradeTest.Base):
         self.assertIn("| C | 75.0 | ffffffff | a/b |", text)
 
 
+class CsvFormatTest(GradeTest.Base):
+    def test_csv_format(self):
+        self.assertEqual(grade_report.render_csv([_sample()]).splitlines()[1], "C,75.0,ffffffff,a/b")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,9 +12,10 @@ fixed, documented formulas. The same input always produces the same
 output — safe to gate a CI pipeline on.
 
 (The "no network access" claim is about the scan/diff/score engine, and
-every standalone subcommand except one: `pr-comment` explicitly posts
+every standalone subcommand except two: `grade` clones the repos you name,
+and `pr-comment` explicitly posts
 findings to a GitHub PR via the `gh` CLI, and only when you pass `--post`.
-It's the one deliberate, opt-in exception — see its section below.)
+Both happen only when you run those commands.)
 
 Two modes:
 
@@ -26,6 +27,22 @@ Two modes:
 
 Both work in a pipeline (JSON/markdown output, exit codes for gating) and
 standalone on your machine (colored terminal output).
+
+## Grading other repos
+
+```bash
+codequality grade owner/repo                     # or a git URL, or a directory
+codequality grade --owner some-user --brief out  # rank their repos, worst first
+scripts/improve_repo.sh owner/repo               # have Claude Code work the brief
+```
+
+`grade` uses one fixed profile: the target's config file and inline
+`codequality: ignore` comments are not honored, and coverage is left out
+because it isn't measured. So a `grade` score can differ from a `scan` score.
+Cloning and `--owner` use the network. `--brief` writes a Markdown list of
+findings, worst files first, for a person or coding agent to fix.
+`improve_repo.sh` runs that agent (an LLM, outside the scanner), re-grades,
+and leaves the edits uncommitted for review.
 
 ## Intent
 

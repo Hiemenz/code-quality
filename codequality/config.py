@@ -107,6 +107,8 @@ DEFAULT_CONFIG = {
     # excluded from scoring by default, the same way config.exclude globs
     # are. Set True (or pass --include-generated) to score them anyway.
     "include_generated": False,
+    # Inline `codequality: ignore` comments. `grade` turns this off.
+    "honor_suppressions": True,
     # External steps (format/lint/test/benchmark/...) that `codequality
     # pipeline` runs before folding its own scan in as one more step --
     # see PipelineStep and codequality/pipeline.py. Empty by default: this
@@ -170,6 +172,7 @@ class Config:
         self.check_coverage = merged["check_coverage"]
         self.test_command = merged["test_command"]
         self.include_generated = merged["include_generated"]
+        self.honor_suppressions = merged["honor_suppressions"]
         self.pipeline_steps = [PipelineStep(s) for s in merged["pipeline"]["steps"]]
         self.architecture_layers = merged["architecture"]["layers"]
         self.duplication_index = merged["duplication_index"]

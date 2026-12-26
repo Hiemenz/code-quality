@@ -423,6 +423,10 @@ class HistoryTest(GradeTest.Base):
         _write(self.root, "auth.py", "consumer_secret = None\n")
         subprocess.run(["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.com",
                         "-c", "commit.gpgsign=false", "commit", "-qam", "remove"], check=True)
+        _write(self.root, "uv.lock", "token = 'a1b2c3d4e5f6g7h8i9'\n")
+        subprocess.run(["git", "-C", self.root, "add", "-A"], check=True)
+        subprocess.run(["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                        "-c", "commit.gpgsign=false", "commit", "-qm", "lock"], check=True)
         [hit] = history_secrets.scan(self.root)
         self.assertNotIn("a1b2c3d4e5f6g7h8i9", str(hit))
         summary = grade.grade_target(f"file://{self.root}", jobs=1, history=True)["summary"]

@@ -35,6 +35,8 @@ from codequality.git_utils import GitError, get_file_at_ref
 
 DEFAULT_MAX_COMMITS = 500
 _COMMIT_MARK = "\x01commit "
+# Lockfiles are machine-written and full of hashes under token-like names.
+_LOCKFILE_RE = re.compile(r"(^|/)(poetry\.lock|uv\.lock|Cargo\.lock|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum)$")
 _HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)")
 
 
@@ -84,6 +86,8 @@ def _added_lines(lines):
 def _secret_hits(lines):
     """[(sha, path, lineno, name, value), ...] for added lines that look like secrets."""
     for sha, path, number, text in _added_lines(lines):
+        if _LOCKFILE_RE.search(path):
+            continue
         m = LOOSE_ASSIGN_RE.search(text)
         if m and not is_placeholder(m.group(2)) and not is_reference(m.group(2), m.group(1)):
             yield sha, path, number, m.group(1), m.group(2)

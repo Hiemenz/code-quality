@@ -13,6 +13,10 @@ project follows semantic versioning.
   inline suppressions are ignored; unmeasured coverage is left out).
   `--brief` writes a fix list per repo, and `scripts/improve_repo.sh` has
   Claude Code work through it and re-grades.
+- `grade` options for batches (`--targets-file`, `--repo-jobs`, `--cache`,
+  `--timeout`), reporting (markdown/CSV/HTML, `--top`, `--compare`,
+  `--badges`) and gating (`--min-grade`, `--require`, `--check-gaming`).
+  `improve_repo.sh` can run several rounds (`ROUNDS`, `TARGET`).
 - `codequality fix` gains four AST-guided rules — twelve total, up from
   eight. Unlike the existing line-edit rules, these parse the file once
   and splice at exact node offsets, so a lookalike inside a string

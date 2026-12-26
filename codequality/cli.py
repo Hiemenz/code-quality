@@ -2,13 +2,14 @@ import argparse
 import json
 import os
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 from codequality import (
     __version__, ai_report, annotation_coverage, api_diff, arch_conformance, baseline as baseline_mod, churn,
     commit_lint, compliance,
     complexity_coverage_risk, complexity_regression_diff, complexity_trend, config_drift, config_validate, conventions,
     dead_code_confidence,
-    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, grade, hallucination_metrics,
+    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, grade, grade_report, hallucination_metrics,
     history_secrets, hotspots, large_files, migration_check, mutation, orphaned_config, ownership, pipeline,
     pr_comment, project_init, property_scaffold, report_compare, suppression_debt, todo_age,
 )
@@ -89,8 +90,25 @@ def _add_grade_subparser(sub):
     p.add_argument("--owner", help="Also grade a GitHub user's or org's own repos (needs `gh`)")
     p.add_argument("--limit", type=int, default=30, help="Most repos to list with --owner (default: 30)")
     p.add_argument("--ref", help="Branch, tag or commit to grade (cloned repos only)")
+    p.add_argument("--targets-file", metavar="FILE", help="Also grade the repos listed in FILE, one per line (# comments)")
+    p.add_argument("--timeout", type=float, default=300, help="Seconds allowed per git fetch (default: 300)")
+    p.add_argument("--include-forks", action="store_true", help="With --owner, grade forks too")
+    p.add_argument("--include-archived", action="store_true", help="With --owner, grade archived repos too")
+    p.add_argument("--top", type=int, default=0, metavar="N", help="Also list the N worst findings per repo (text format)")
+    p.add_argument("--sort", choices=["score", "name"], default="score", help="Order of results (default: worst score first)")
+    p.add_argument("--exclude", action="append", default=[], help="Your own glob to skip in every repo (repeatable)")
+    p.add_argument("--min-grade", choices=["A", "B", "C", "D"], help="Exit 1 if any graded repo is below this letter")
+    p.add_argument("--require", action="append", default=[], metavar="CATEGORY=MIN", type=grade.parse_requirement,
+                   help="Exit 1 if a category scores below MIN, e.g. security=80 (repeatable)")
+    p.add_argument("--save", metavar="FILE", help="Also save full JSON results, for a later --compare")
+    p.add_argument("--compare", metavar="FILE", help="Show the score change since a --save file")
+    p.add_argument("--badges", metavar="DIR", help="Write a shields.io endpoint JSON file per graded repo")
+    p.add_argument("--cache", metavar="DIR", help="Reuse a cloned repo result while its commit is unchanged")
+    p.add_argument("--repo-jobs", type=int, default=1, metavar="N", help="Grade N repos at once (each then uses one process)")
+    p.add_argument("--brief-files", type=int, default=15, metavar="N", help="Files listed in each brief (default: 15)")
+    p.add_argument("--check-gaming", action="store_true", help="For local checkouts: exit 1 if uncommitted changes game the score")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
-    p.add_argument("--format", choices=["text", "json"], default="text")
+    p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
     p.add_argument("--fail-under", type=float, default=None, help="Exit 1 if any graded repo scores below this")
     p.add_argument("--jobs", "-j", type=int, default=0, metavar="N", help="Parallel processes (default: one per CPU)")
@@ -1051,37 +1069,104 @@ def cmd_scan(args):
 
 def _grade_one(target, args):
     try:
-        return grade.grade_target(target, ref=args.ref, jobs=args.jobs)
-    except grade.GradeError as e:
-        return {"target": target, "commit": None, "summary": None, "error": str(e)}
+        return grade.grade_target(target, ref=args.ref, jobs=args.jobs, timeout=args.timeout,
+                                  exclude=args.exclude, cache=args.cache)
+    except Exception as e:  # one broken repo must not abort the whole batch
+        error = str(e) if isinstance(e, grade.GradeError) else f"{type(e).__name__}: {e}"
+        return {"target": target, "commit": None, "summary": None, "error": error}
 
 
-def _grade_exit_code(results, fail_under):
+def _grade_exit_code(results, args, failures):
+    """2 if any repo failed to grade, 1 if any gate is unmet, else 0."""
     if any(r.get("error") for r in results):
         return 2
-    scores = [r["summary"]["overall"]["score"] for r in results if r["summary"]]
-    return 1 if fail_under is not None and any(s < fail_under for s in scores) else 0
+    summaries = [r["summary"] for r in results if r["summary"]]
+    low = args.fail_under is not None and any(s["overall"]["score"] < args.fail_under for s in summaries)
+    # Letters sort the right way round: "F" > "A".
+    low = low or (args.min_grade is not None and any(s["overall"]["grade"] > args.min_grade for s in summaries))
+    return 1 if low or failures else 0
+
+
+def _grade_outputs(results, previous, args):
+    """Print the results and write whatever files were asked for."""
+    text = grade_report.RENDERERS[args.format](results)
+    if args.format == "text":
+        if args.top > 0:
+            text += "\n" + grade_report.render_top_findings(results, args.top)
+        if previous is not None:
+            text += "\n\n" + grade_report.render_changes(results, previous)
+    _emit(text, args.output)
+    if args.save:
+        grade.save_results(results, args.save)
+    if args.badges:
+        grade.write_badges(results, args.badges)
+    if args.brief:
+        for path in grade.write_briefs(results, args.brief, args.brief_files):
+            print(f"wrote {path}", file=sys.stderr)
+
+
+def _grade_targets(args):
+    targets = list(args.targets)
+    if args.targets_file:
+        targets += grade.read_targets(args.targets_file)
+    if args.owner:
+        targets += grade.list_owner_repos(args.owner, args.limit, forks=args.include_forks,
+                                         archived=args.include_archived)
+    return list(dict.fromkeys(targets))
+
+
+def _grade_all(targets, args):
+    """Grade every target, in parallel across repos when --repo-jobs > 1."""
+    pool = None
+    if args.repo_jobs > 1 and len(targets) > 1:
+        args.jobs = 1  # don't nest process pools
+        pool = ProcessPoolExecutor(max_workers=args.repo_jobs)
+    graded = []
+    try:
+        results = (pool.map if pool else map)(_grade_one, targets, [args] * len(targets))
+        for number, result in enumerate(results, start=1):
+            if len(targets) > 1:
+                print(f"[{number}/{len(targets)}] {result['target']}", file=sys.stderr)
+            graded.append(result)
+    finally:
+        if pool:
+            pool.shutdown()
+    return graded
+
+
+def _gaming_failures(targets):
+    found = []
+    for target in filter(os.path.isdir, targets):
+        try:
+            found += [f"{target}: {sign}" for sign in grade.gaming_signs(target)]
+        except grade.GradeError as e:
+            found.append(f"{target}: could not check changes: {e}")
+    for message in found:
+        print(f"gaming: {message}", file=sys.stderr)
+    return found
 
 
 def cmd_grade(args):
     """Handle `codequality grade`: clone, grade and rank one or more repos."""
-    targets = list(args.targets)
-    if args.owner:
-        try:
-            targets += grade.list_owner_repos(args.owner, args.limit)
-        except grade.GradeError as e:
-            print(f"error: {e}", file=sys.stderr)
-            return 2
+    try:
+        targets = _grade_targets(args)
+        # Read before grading, so --save can overwrite the same file.
+        previous = grade.load_results(args.compare) if args.compare else None
+    except grade.GradeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     if not targets:
         print("error: give at least one repo, or --owner with repos to list", file=sys.stderr)
         return 2
 
-    results = grade.rank([_grade_one(t, args) for t in targets])
-    _emit(json.dumps(results, indent=2) if args.format == "json" else grade.render_table(results), args.output)
-    if args.brief:
-        for path in grade.write_briefs(results, args.brief):
-            print(f"wrote {path}", file=sys.stderr)
-    return _grade_exit_code(results, args.fail_under)
+    results = grade.rank(_grade_all(targets, args), by=args.sort)
+    _grade_outputs(results, previous, args)
+    failures = grade.unmet(results, args.require)
+    for message in failures:
+        print(f"unmet: {message}", file=sys.stderr)
+    if args.check_gaming:
+        failures += _gaming_failures(targets)
+    return _grade_exit_code(results, args, failures)
 
 
 def cmd_diff(args):

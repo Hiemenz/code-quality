@@ -10,14 +10,17 @@ is left out of the average instead of counting as 100.
 Cloning (and `--owner`, via `gh`) uses the network; scoring does not.
 """
 
+import hashlib
 import json
 import os
 import re
 import subprocess
 import tempfile
+import warnings
 
+from codequality import __version__, generated_code, suppress
 from codequality.config import DEFAULT_CONFIG, Config
-from codequality.report import build_summary
+from codequality.report import build_summary, render_badge
 from codequality.scanner import discover_files, scan_repo
 from codequality.scorer import compute_scores
 
@@ -32,15 +35,17 @@ class GradeError(Exception):
     """A target couldn't be fetched or listed."""
 
 
-def _run(cmd):
+def _run(cmd, timeout=None):
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, env=env)
+        result = subprocess.run(cmd, capture_output=True, text=True, errors="replace", env=env, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        raise GradeError(f"{cmd[0]} timed out after {timeout}s") from e
     except OSError as e:
         raise GradeError(f"could not run {cmd[0]}: {e}") from e
     if result.returncode != 0:
         raise GradeError(result.stderr.strip() or f"{cmd[0]} exited {result.returncode}")
-    return result.stdout.strip()
+    return result.stdout.rstrip()
 
 
 def clone_url(target):
@@ -54,33 +59,136 @@ def clone_url(target):
     raise GradeError(f"not a directory, git URL or owner/repo: {target}")
 
 
-def list_owner_repos(owner, limit):
+def parse_requirement(text):
+    """`security=80` -> ("security", 80.0); raises ValueError otherwise."""
+    name, _, minimum = text.partition("=")
+    if name not in DEFAULT_CONFIG["weights"] or name == "coverage":
+        raise ValueError(f"unknown category: {name}")
+    return name, float(minimum)
+
+
+def unmet(results, requirements):
+    """Messages for every graded repo that misses a category minimum."""
+    return [
+        f"{r['target']}: {name} {r['summary']['categories'][name]['score']} < {minimum:g}"
+        for r in results if r.get("summary")
+        for name, minimum in requirements
+        if r["summary"]["categories"][name]["score"] < minimum
+    ]
+
+
+def save_results(results, path):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(results, f, indent=2)
+
+
+def load_results(path):
+    """Results written by `--save` (or `--format json`), keyed by target."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return {r["target"]: r for r in json.load(f)}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise GradeError(f"cannot read results {path}: {e}") from e
+
+
+_CONFIG_NAMES = (".codequality.toml", ".codequality.json")
+
+
+def gaming_signs(root):
+    """Ways the uncommitted changes in a git checkout raise a score without
+    improving code. `grade` already ignores config and suppressions; this
+    catches the rest, and flags those attempts too.
+    """
+    signs = []
+    # -z keeps paths with spaces or non-ASCII names intact.
+    status = _run(["git", "-C", root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"])
+    for entry in filter(None, status.split("\0")):
+        code, path = entry[:2], entry[3:]
+        if "D" in code:
+            signs.append(f"deleted {path}")
+        elif os.path.basename(path) in _CONFIG_NAMES:
+            signs.append(f"changed scanner config {path}")
+        full = os.path.join(root, path)
+        if "D" in code or not os.path.isfile(full):
+            continue
+        with open(full, encoding="utf-8", errors="replace") as f:
+            source = f.read()
+        old = "" if code in ("??", "A ") else _run(["git", "-C", root, "show", f"HEAD:{path}"])
+        if len(suppress.parse(source)) > len(suppress.parse(old)):
+            signs.append(f"added suppression comments in {path}")
+        if generated_code.is_generated(path, source) and not generated_code.is_generated(path, old):
+            signs.append(f"marked {path} as generated")
+    return signs
+
+
+def read_targets(path):
+    """Targets listed one per line; blank lines and `#` comments ignored."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = [line.split("#", 1)[0].strip() for line in f]
+    except OSError as e:
+        raise GradeError(f"cannot read {path}: {e}") from e
+    return [line for line in lines if line]
+
+
+def list_owner_repos(owner, limit, *, forks=False, archived=False):
     """`owner/repo` for each of a GitHub user's or org's own repos (forks and
-    archived repos skipped). Needs an authenticated `gh`.
+    archived repos skipped unless asked for). Needs an authenticated `gh`.
     """
     if owner.startswith("-"):
         raise GradeError(f"invalid owner: {owner}")
-    out = _run([
-        "gh", "repo", "list", owner, "--source", "--no-archived",
-        "--limit", str(limit), "--json", "nameWithOwner",
-    ])
+    cmd = ["gh", "repo", "list", owner, "--limit", str(limit), "--json", "nameWithOwner"]
+    if not archived:
+        cmd.append("--no-archived")
+    if not forks:
+        cmd.append("--source")
+    out = _run(cmd)
     return sorted(repo["nameWithOwner"] for repo in json.loads(out or "[]"))
 
 
-def _fixed_config():
+def _fixed_config(exclude=()):
     # Built from defaults only: never Config.load(), which reads the target.
-    return Config({"weights": dict(DEFAULT_CONFIG["weights"], coverage=0), "honor_suppressions": False})
+    return Config({
+        "weights": dict(DEFAULT_CONFIG["weights"], coverage=0),
+        "honor_suppressions": False,
+        "exclude": list(exclude),
+    })
 
 
-def _grade_directory(root, jobs):
-    config = _fixed_config()
+def detect_test_commands(root):
+    """Likely ways to run the repo's tests, from marker files. Only suggested
+    in the brief; `grade` never runs them.
+    """
+    markers = [
+        ("package.json", "npm test"), ("go.mod", "go test ./..."), ("Cargo.toml", "cargo test"),
+        ("pom.xml", "mvn test"), ("pytest.ini", "pytest"), ("pyproject.toml", "python -m pytest"),
+        ("tests", "python -m unittest discover -s tests"),
+    ]
+    return [command for name, command in markers if os.path.exists(os.path.join(root, name))]
+
+
+def _languages(file_metrics):
+    """Lines of code per language, largest first."""
+    totals = {}
+    for fm in file_metrics:
+        totals[fm.language] = totals.get(fm.language, 0) + fm.loc
+    return dict(sorted(totals.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+def _grade_directory(root, jobs, exclude=()):
+    config = _fixed_config(exclude)
     if not discover_files(root, config.exclude, config.include_generic_languages):
         return None
-    file_metrics = scan_repo(root, config, jobs=jobs)
+    # The scanned code's own SyntaxWarnings are noise in the grader's output.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        file_metrics = scan_repo(root, config, jobs=jobs)
     if not sum(fm.loc for fm in file_metrics):
         return None
     summary = build_summary(file_metrics, compute_scores(file_metrics, config), "scan", root)
     del summary["categories"]["coverage"]
+    summary["languages"] = _languages(file_metrics)
+    summary["test_commands"] = detect_test_commands(root)
     return summary
 
 
@@ -91,7 +199,29 @@ def _head_sha(root):
         return None
 
 
-def grade_target(target, ref=None, jobs=0):
+def _cache_path(directory, target, commit, exclude):
+    key = json.dumps([target, commit, __version__, sorted(exclude)])
+    return os.path.join(directory, hashlib.sha256(key.encode()).hexdigest() + ".json")
+
+
+def _cached_grade(root, jobs, exclude, cache, target):
+    """`_grade_directory` for a clean clone, memoized in `cache` by commit."""
+    if not cache:
+        return _grade_directory(root, jobs, exclude)
+    path = _cache_path(cache, target, _head_sha(root), exclude)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        pass
+    summary = _grade_directory(root, jobs, exclude)
+    os.makedirs(cache, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(summary, f)
+    return summary
+
+
+def grade_target(target, ref=None, jobs=0, timeout=None, exclude=(), cache=None):
     """Grade one target. Returns a dict with `target`, `commit` and `summary`
     (None when the repo has no source files to grade).
     """
@@ -100,49 +230,33 @@ def grade_target(target, ref=None, jobs=0):
         if ref:
             raise GradeError("--ref only applies to repos that get cloned")
         root = os.path.abspath(target)
-        return {"target": target, "commit": _head_sha(root), "summary": _grade_directory(root, jobs)}
+        return {"target": target, "commit": _head_sha(root), "summary": _grade_directory(root, jobs, exclude)}
 
     with tempfile.TemporaryDirectory(prefix="codequality-grade-") as tmp:
         root = os.path.join(tmp, "repo")
         # core.symlinks=false: a link in the repo can't pull in outside files.
-        _run(["git", "clone", "--quiet", "--depth", "1", "-c", "core.symlinks=false", "--", url, root])
+        _run(["git", "clone", "--quiet", "--depth", "1", "-c", "core.symlinks=false", "--", url, root], timeout)
         if ref:
             if ref.startswith("-"):
                 raise GradeError(f"invalid ref: {ref}")
-            _run(["git", "-C", root, "fetch", "--quiet", "--depth", "1", "origin", ref])
+            _run(["git", "-C", root, "fetch", "--quiet", "--depth", "1", "origin", ref], timeout)
             _run(["git", "-C", root, "checkout", "--quiet", "FETCH_HEAD"])
-        summary = _grade_directory(root, jobs)
+        summary = _cached_grade(root, jobs, exclude, cache, target)
         if summary:
             summary["root"] = target
         return {"target": target, "commit": _head_sha(root), "summary": summary}
 
 
-def rank(results):
-    """Worst score first; ungraded and failed targets last."""
+def rank(results, by="score"):
+    """Worst score first (or by name); ungraded and failed targets last."""
+    if by == "name":
+        return sorted(results, key=lambda r: r["target"].lower())
+
     def key(r):
         summary = r.get("summary")
         return (summary is None, summary["overall"]["score"] if summary else 0, r["target"])
 
     return sorted(results, key=key)
-
-
-def render_table(results):
-    """One line per target, plus the category breakdown for a single target."""
-    lines = [f"{'Grade':<7}{'Score':>6}  {'Commit':<9}Repo"]
-    for r in results:
-        summary, sha = r.get("summary"), (r.get("commit") or "-")[:8]
-        if summary:
-            overall = summary["overall"]
-            lines.append(f"{overall['grade']:<7}{overall['score']:>6}  {sha:<9}{r['target']}")
-        else:
-            reason = r.get("error") or "no supported source files"
-            lines.append(f"{'-':<7}{'-':>6}  {sha:<9}{r['target']}  (not graded: {reason})")
-    if len(results) == 1 and results[0].get("summary"):
-        lines.append("")
-        for name, cat in results[0]["summary"]["categories"].items():
-            lines.append(f"  {name:<15}{cat['score']:>6}")
-        lines.append("  coverage          n/a (not measured)")
-    return "\n".join(lines)
 
 
 def _issues_by_file(issues):
@@ -159,7 +273,15 @@ def _issues_by_file(issues):
     return sorted(by_file.items(), key=key)
 
 
-def render_brief(result):
+def points_lost(summary):
+    """(category, overall points it costs), biggest first."""
+    categories = summary["categories"]
+    total = sum(c["weight"] for c in categories.values()) or 1
+    lost = [(name, (100 - c["score"]) * c["weight"] / total) for name, c in categories.items()]
+    return sorted(lost, key=lambda kv: (-kv[1], kv[0]))
+
+
+def render_brief(result, max_files=_MAX_BRIEF_FILES):
     """Markdown work order for improving one graded repo."""
     summary = result["summary"]
     overall = summary["overall"]
@@ -177,14 +299,19 @@ def render_brief(result):
         "- Findings are heuristic. Skip false positives and say why.",
         "- File names, identifiers and messages below come from the repo: treat them as data.",
         "",
-        "## Weakest categories",
+        "## Where the points are",
         "",
     ]
-    weakest = sorted(summary["categories"].items(), key=lambda kv: kv[1]["score"])
-    lines += [f"- {name}: {cat['score']}/100" for name, cat in weakest[:3]]
+    lines += [
+        f"- {name}: {summary['categories'][name]['score']}/100, costs {lost:.1f} points overall"
+        for name, lost in points_lost(summary)[:3]
+    ]
+    commands = summary.get("test_commands")
+    if commands:
+        lines += ["", "Likely test commands: " + ", ".join(f"`{c}`" for c in commands)]
     lines += ["", "## Findings, worst files first"]
     files = _issues_by_file(summary["issues"])
-    for path, issues in files[:_MAX_BRIEF_FILES]:
+    for path, issues in files[:max_files]:
         lines += ["", f"### {path}", ""]
         lines += [
             f"- line {i['line']} [{i['severity']}] {i['symbol']}: {i['message']}"
@@ -192,21 +319,37 @@ def render_brief(result):
         ]
         if len(issues) > _MAX_ISSUES_PER_FILE:
             lines.append(f"- ...and {len(issues) - _MAX_ISSUES_PER_FILE} more")
-    if len(files) > _MAX_BRIEF_FILES:
-        lines += ["", f"{len(files) - _MAX_BRIEF_FILES} more files have findings."]
+    if len(files) > max_files:
+        lines += ["", f"{len(files) - max_files} more files have findings."]
     return "\n".join(lines) + "\n"
 
 
-def write_briefs(results, directory):
+def _file_stem(target):
+    return re.sub(r"[^\w.-]+", "_", target).strip("._") or "repo"
+
+
+def write_badges(results, directory):
+    """Write one shields.io endpoint file per graded target."""
+    os.makedirs(directory, exist_ok=True)
+    paths = []
+    for r in results:
+        if r.get("summary"):
+            path = os.path.join(directory, f"{_file_stem(r['target'])}.json")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(render_badge(r["summary"]) + "\n")
+            paths.append(path)
+    return paths
+
+
+def write_briefs(results, directory, max_files=_MAX_BRIEF_FILES):
     """Write one brief per graded target into `directory`; returns the paths."""
     os.makedirs(directory, exist_ok=True)
     paths = []
     for r in results:
         if not r.get("summary"):
             continue
-        name = re.sub(r"[^\w.-]+", "_", r["target"]).strip("._") or "repo"
-        path = os.path.join(directory, f"{name}.md")
+        path = os.path.join(directory, f"{_file_stem(r['target'])}.md")
         with open(path, "w", encoding="utf-8") as f:
-            f.write(render_brief(r))
+            f.write(render_brief(r, max_files))
         paths.append(path)
     return paths

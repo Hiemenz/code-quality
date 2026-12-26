@@ -99,6 +99,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--min-grade", choices=["A", "B", "C", "D"], help="Exit 1 if any graded repo is below this letter")
     p.add_argument("--require", action="append", default=[], metavar="CATEGORY=MIN", type=grade.parse_requirement,
                    help="Exit 1 if a category scores below MIN, e.g. security=80 (repeatable)")
+    p.add_argument("--save", metavar="FILE", help="Also save full JSON results, for a later --compare")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1105,6 +1106,8 @@ def cmd_grade(args):
             print(f"[{number}/{len(targets)}] {target}", file=sys.stderr)
         graded.append(_grade_one(target, args))
     results = grade.rank(graded, by=args.sort)
+    if args.save:
+        grade.save_results(results, args.save)
     text = grade_report.RENDERERS[args.format](results)
     if args.top > 0 and args.format == "text":
         text += "\n" + grade_report.render_top_findings(results, args.top)

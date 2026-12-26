@@ -218,5 +218,14 @@ class CategoryRequirementTest(GradeTest.Base):
             grade.parse_requirement("nope=1")
 
 
+class SaveAndLoadTest(GradeTest.Base):
+    def test_save_and_load(self):
+        path = os.path.join(self.root, "r.json")
+        grade.save_results([_sample()], path)
+        self.assertEqual(list(grade.load_results(path)), ["a/b"])
+        with self.assertRaises(grade.GradeError):
+            grade.load_results(path + ".missing")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -75,6 +75,20 @@ def unmet(results, requirements):
     ]
 
 
+def save_results(results, path):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(results, f, indent=2)
+
+
+def load_results(path):
+    """Results written by `--save` (or `--format json`), keyed by target."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return {r["target"]: r for r in json.load(f)}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise GradeError(f"cannot read results {path}: {e}") from e
+
+
 def read_targets(path):
     """Targets listed one per line; blank lines and `#` comments ignored."""
     try:

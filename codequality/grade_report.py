@@ -5,6 +5,8 @@ import html
 import io
 import json
 
+from codequality.grade import next_steps
+
 
 def weakest_category(summary):
     name, cat = min(summary["categories"].items(), key=lambda kv: (kv[1]["score"], kv[0]))
@@ -34,6 +36,17 @@ def render_table(results):
         languages = results[0]["summary"].get("languages", {})
         if languages:
             lines.append("Languages: " + ", ".join(f"{k} {v}" for k, v in languages.items()))
+    return "\n".join(lines)
+
+
+def render_next_steps(results):
+    """What each repo should change first, and roughly what it's worth."""
+    lines = []
+    for r in results:
+        steps = next_steps(r["summary"]) if r.get("summary") else []
+        if steps:
+            lines.append(f"\nNext for {r['target']}:")
+            lines += [f"  +{points:<5} {advice}" for points, advice in steps]
     return "\n".join(lines)
 
 

@@ -378,5 +378,14 @@ class CopyrightNoteTest(GradeTest.Base):
         self.assertIn("Acme Group", grade.grade_target(self.root, jobs=1)["summary"]["note"])
 
 
+class NextStepsTest(GradeTest.Base):
+    def test_biggest_wins_are_listed_first(self):
+        _write(self.root, "a.py", "x = 1\n")
+        result = grade.grade_target(self.root, jobs=1)
+        steps = grade.next_steps(result["summary"])
+        self.assertEqual(steps[0][1], "Add a test file with real assertions")
+        self.assertIn("Next for", grade_report.render_next_steps([result]))
+
+
 if __name__ == "__main__":
     unittest.main()

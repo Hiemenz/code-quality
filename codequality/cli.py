@@ -107,6 +107,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--repo-jobs", type=int, default=1, metavar="N", help="Grade N repos at once (each then uses one process)")
     p.add_argument("--brief-files", type=int, default=15, metavar="N", help="Files listed in each brief (default: 15)")
     p.add_argument("--check-gaming", action="store_true", help="For local checkouts: exit 1 if uncommitted changes game the score")
+    p.add_argument("--why", action="store_true", help="Show what to fix first (always shown for one repo)")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1091,6 +1092,8 @@ def _grade_outputs(results, previous, args):
     """Print the results and write whatever files were asked for."""
     text = grade_report.RENDERERS[args.format](results)
     if args.format == "text":
+        if args.why or len(results) == 1:
+            text += "\n" + grade_report.render_next_steps(results)
         if args.top > 0:
             text += "\n" + grade_report.render_top_findings(results, args.top)
         if previous is not None:

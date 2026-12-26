@@ -95,6 +95,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--include-archived", action="store_true", help="With --owner, grade archived repos too")
     p.add_argument("--top", type=int, default=0, metavar="N", help="Also list the N worst findings per repo (text format)")
     p.add_argument("--sort", choices=["score", "name"], default="score", help="Order of results (default: worst score first)")
+    p.add_argument("--exclude", action="append", default=[], help="Your own glob to skip in every repo (repeatable)")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1057,7 +1058,8 @@ def cmd_scan(args):
 
 def _grade_one(target, args):
     try:
-        return grade.grade_target(target, ref=args.ref, jobs=args.jobs, timeout=args.timeout)
+        return grade.grade_target(target, ref=args.ref, jobs=args.jobs, timeout=args.timeout,
+                                  exclude=args.exclude)
     except Exception as e:  # one broken repo must not abort the whole batch
         error = str(e) if isinstance(e, grade.GradeError) else f"{type(e).__name__}: {e}"
         return {"target": target, "commit": None, "summary": None, "error": error}

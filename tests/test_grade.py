@@ -196,5 +196,13 @@ class SortByNameTest(GradeTest.Base):
         self.assertEqual([r["target"] for r in grade.rank(rows)], ["b/b", "A/a"])
 
 
+class GraderExcludeTest(GradeTest.Base):
+    def test_grader_exclude(self):
+        _write(self.root, "a.py", CODE)
+        _write(self.root, "b.py", CODE)
+        summary = grade.grade_target(self.root, jobs=1, exclude=["b.py"])["summary"]
+        self.assertEqual(summary["summary"]["files_analyzed"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

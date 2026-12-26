@@ -82,9 +82,13 @@ def list_owner_repos(owner, limit, forks=False, archived=False):
     return sorted(repo["nameWithOwner"] for repo in json.loads(out or "[]"))
 
 
-def _fixed_config():
+def _fixed_config(exclude=()):
     # Built from defaults only: never Config.load(), which reads the target.
-    return Config({"weights": dict(DEFAULT_CONFIG["weights"], coverage=0), "honor_suppressions": False})
+    return Config({
+        "weights": dict(DEFAULT_CONFIG["weights"], coverage=0),
+        "honor_suppressions": False,
+        "exclude": list(exclude),
+    })
 
 
 def _languages(file_metrics):
@@ -95,8 +99,8 @@ def _languages(file_metrics):
     return dict(sorted(totals.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
-def _grade_directory(root, jobs):
-    config = _fixed_config()
+def _grade_directory(root, jobs, exclude=()):
+    config = _fixed_config(exclude)
     if not discover_files(root, config.exclude, config.include_generic_languages):
         return None
     # The scanned code's own SyntaxWarnings are noise in the grader's output.
@@ -118,7 +122,7 @@ def _head_sha(root):
         return None
 
 
-def grade_target(target, ref=None, jobs=0, timeout=None):
+def grade_target(target, ref=None, jobs=0, timeout=None, exclude=()):
     """Grade one target. Returns a dict with `target`, `commit` and `summary`
     (None when the repo has no source files to grade).
     """
@@ -127,7 +131,7 @@ def grade_target(target, ref=None, jobs=0, timeout=None):
         if ref:
             raise GradeError("--ref only applies to repos that get cloned")
         root = os.path.abspath(target)
-        return {"target": target, "commit": _head_sha(root), "summary": _grade_directory(root, jobs)}
+        return {"target": target, "commit": _head_sha(root), "summary": _grade_directory(root, jobs, exclude)}
 
     with tempfile.TemporaryDirectory(prefix="codequality-grade-") as tmp:
         root = os.path.join(tmp, "repo")
@@ -138,7 +142,7 @@ def grade_target(target, ref=None, jobs=0, timeout=None):
                 raise GradeError(f"invalid ref: {ref}")
             _run(["git", "-C", root, "fetch", "--quiet", "--depth", "1", "origin", ref], timeout)
             _run(["git", "-C", root, "checkout", "--quiet", "FETCH_HEAD"])
-        summary = _grade_directory(root, jobs)
+        summary = _grade_directory(root, jobs, exclude)
         if summary:
             summary["root"] = target
         return {"target": target, "commit": _head_sha(root), "summary": summary}

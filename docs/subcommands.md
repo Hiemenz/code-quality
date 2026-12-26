@@ -1269,4 +1269,22 @@ Shallow-clones each repo (directories are read in place), scores it with a
 fixed profile and lists the results worst first. The target's config file and
 inline suppressions are ignored and coverage is not scored. A repo with no
 supported source files is reported as not graded. Exit code 2 if any target
-failed to fetch, 1 if any is below `--fail-under`, otherwise 0.
+failed to fetch; 1 if a `--fail-under`, `--min-grade`, `--require` or
+`--check-gaming` gate fails; otherwise 0.
+
+| Flag | Meaning |
+|---|---|
+| `--targets-file FILE` | Repos listed one per line |
+| `--include-forks`, `--include-archived` | Widen what `--owner` lists |
+| `--exclude GLOB` | Skip files in every repo (your choice, not the target's) |
+| `--timeout SECONDS` | Limit per git fetch (default 300) |
+| `--repo-jobs N` | Grade N repos at once |
+| `--cache DIR` | Reuse results for unchanged commits (clear it after changing the scanner) |
+| `--format` | `text`, `markdown`, `csv`, `html` or `json` |
+| `--sort` | `score` (worst first) or `name` |
+| `--top N` | List each repo's worst findings (text only) |
+| `--save FILE`, `--compare FILE` | Keep results and show score changes (changes print in text only) |
+| `--badges DIR` | shields.io endpoint files |
+| `--min-grade`, `--require CAT=MIN` | Extra gates |
+| `--brief-files N` | Files per brief (default 15) |
+| `--check-gaming` | Flag deletions, scanner config, new suppressions or generated markers in a checkout |

@@ -78,7 +78,7 @@ def analyze_file(root, rel_path, language, config, only_lines=None):
     if not config.include_generated and generated_code.is_generated(rel_path, source):
         return None
     fm = _run_analyzer(rel_path, source, language, config, only_lines)
-    suppressions = suppress.parse(source)
+    suppressions = suppress.parse(source) if config.honor_suppressions else {}
     fm.issues, fm.suppressed_count = suppress.filter_issues(fm.issues, suppressions)
     suppress.annotate_functions(fm.functions, suppressions)
     return fm

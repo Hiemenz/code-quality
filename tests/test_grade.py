@@ -1,0 +1,70 @@
+import os
+import subprocess
+import tempfile
+import unittest
+
+from codequality import cli, grade
+
+CODE = "def run(x):\n    return eval(x)  # codequality: ignore\n"
+
+
+def _write(root, name, text):
+    with open(os.path.join(root, name), "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def _git_repo(root):
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "init"]):
+        subprocess.run(
+            ["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com",
+             "-c", "commit.gpgsign=false"] + args,
+            check=True, capture_output=True,
+        )
+
+
+class GradeTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+
+    def test_target_cannot_silence_findings_or_run_code(self):
+        marker = os.path.join(self.root, "ran")
+        _write(self.root, "a.py", CODE)
+        _write(self.root, "test_a.py", f"open({marker!r}, 'w').close()\n")
+        _write(self.root, ".codequality.toml",
+               'exclude = ["a.py"]\ncheck_coverage = true\ntest_command = "test_a"\n')
+        summary = grade.grade_target(self.root, jobs=1)["summary"]
+        self.assertIn("dangerous-eval", [i["symbol"] for i in summary["issues"]])
+        self.assertNotIn("coverage", summary["categories"])
+        self.assertFalse(os.path.exists(marker))
+
+    def test_no_source_files_is_not_graded(self):
+        _write(self.root, "notes.txt", "hello\n")
+        result = grade.grade_target(self.root, jobs=1)
+        self.assertIsNone(result["summary"])
+        self.assertIn("not graded", grade.render_table([result]))
+
+    def test_clones_url_and_writes_brief(self):
+        _write(self.root, "a.py", CODE)
+        _git_repo(self.root)
+        result = grade.grade_target(f"file://{self.root}", jobs=1)
+        self.assertEqual(len(result["commit"]), 40)
+        with tempfile.TemporaryDirectory() as out:
+            [path] = grade.write_briefs([result], out)
+            with open(path, encoding="utf-8") as f:
+                self.assertIn("dangerous-eval", f.read())
+
+    def test_target_parsing(self):
+        self.assertEqual(grade.clone_url("octo/repo"), "https://github.com/octo/repo.git")
+        for bad in ("-oops/repo", "ext::sh -c id", "nonsense"):
+            with self.assertRaises(grade.GradeError):
+                grade.clone_url(bad)
+
+    def test_failed_target_exits_2(self):
+        out = os.path.join(self.root, "out.txt")
+        self.assertEqual(cli.main(["grade", "nonsense", "-o", out]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

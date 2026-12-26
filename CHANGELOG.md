@@ -8,6 +8,11 @@ project follows semantic versioning.
 
 ### Added
 
+- `codequality grade` grades and ranks repos by `owner/repo`, git URL,
+  directory or `--owner`, using one fixed profile (the target's config and
+  inline suppressions are ignored; unmeasured coverage is left out).
+  `--brief` writes a fix list per repo, and `scripts/improve_repo.sh` has
+  Claude Code work through it and re-grades.
 - `codequality fix` gains four AST-guided rules — twelve total, up from
   eight. Unlike the existing line-edit rules, these parse the file once
   and splice at exact node offsets, so a lookalike inside a string

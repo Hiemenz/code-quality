@@ -1257,3 +1257,16 @@ about before pointing a long-lived shared index at a lot of repos.
 | `--dup-project-id ID` | This repo's identifier in the index (default: its absolute path) |
 | `--dup-index FILE` | Index file location (default `~/.cache/codequality/duplication_index.json`) |
 
+
+## `grade`
+
+```bash
+codequality grade owner/repo [more repos...] [--owner NAME] [--limit 30]
+                  [--ref REF] [--brief DIR] [--format json] [--fail-under N]
+```
+
+Shallow-clones each repo (directories are read in place), scores it with a
+fixed profile and lists the results worst first. The target's config file and
+inline suppressions are ignored and coverage is not scored. A repo with no
+supported source files is reported as not graded. Exit code 2 if any target
+failed to fetch, 1 if any is below `--fail-under`, otherwise 0.

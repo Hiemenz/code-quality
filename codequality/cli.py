@@ -8,7 +8,7 @@ from codequality import (
     commit_lint, compliance,
     complexity_coverage_risk, complexity_regression_diff, complexity_trend, config_drift, config_validate, conventions,
     dead_code_confidence,
-    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, hallucination_metrics,
+    dependency_check, dependency_risk, edit_distance, env_check, feature_flags, flakiness, grade, hallucination_metrics,
     history_secrets, hotspots, large_files, migration_check, mutation, orphaned_config, ownership, pipeline,
     pr_comment, project_init, property_scaffold, report_compare, suppression_debt, todo_age,
 )
@@ -79,6 +79,21 @@ def _add_common_args(p):
         "--dup-index", default=None, metavar="FILE",
         help="Path to the cross-project duplication index file (default: ~/.cache/codequality/duplication_index.json)"
     )
+
+
+def _add_grade_subparser(sub):
+    p = sub.add_parser(
+        "grade", help="Grade repos by owner/repo, git URL or path, ignoring their own config",
+    )
+    p.add_argument("targets", nargs="*", metavar="REPO", help="owner/repo, git URL or local directory")
+    p.add_argument("--owner", help="Also grade a GitHub user's or org's own repos (needs `gh`)")
+    p.add_argument("--limit", type=int, default=30, help="Most repos to list with --owner (default: 30)")
+    p.add_argument("--ref", help="Branch, tag or commit to grade (cloned repos only)")
+    p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
+    p.add_argument("--format", choices=["text", "json"], default="text")
+    p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
+    p.add_argument("--fail-under", type=float, default=None, help="Exit 1 if any graded repo scores below this")
+    p.add_argument("--jobs", "-j", type=int, default=0, metavar="N", help="Parallel processes (default: one per CPU)")
 
 
 def _add_scan_diff_subparsers(sub):
@@ -921,6 +936,7 @@ def build_parser():
     sub = parser.add_subparsers(dest="command", required=True)
 
     _add_scan_diff_subparsers(sub)
+    _add_grade_subparser(sub)
     _add_trend_subparser(sub)
     _add_baseline_subparser(sub)
     _add_churn_subparser(sub)
@@ -1031,6 +1047,41 @@ def cmd_scan(args):
 
     _emit(_render(summary, args.format), args.output)
     return 0 if summary["threshold"]["passed"] else 1
+
+
+def _grade_one(target, args):
+    try:
+        return grade.grade_target(target, ref=args.ref, jobs=args.jobs)
+    except grade.GradeError as e:
+        return {"target": target, "commit": None, "summary": None, "error": str(e)}
+
+
+def _grade_exit_code(results, fail_under):
+    if any(r.get("error") for r in results):
+        return 2
+    scores = [r["summary"]["overall"]["score"] for r in results if r["summary"]]
+    return 1 if fail_under is not None and any(s < fail_under for s in scores) else 0
+
+
+def cmd_grade(args):
+    """Handle `codequality grade`: clone, grade and rank one or more repos."""
+    targets = list(args.targets)
+    if args.owner:
+        try:
+            targets += grade.list_owner_repos(args.owner, args.limit)
+        except grade.GradeError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+    if not targets:
+        print("error: give at least one repo, or --owner with repos to list", file=sys.stderr)
+        return 2
+
+    results = grade.rank([_grade_one(t, args) for t in targets])
+    _emit(json.dumps(results, indent=2) if args.format == "json" else grade.render_table(results), args.output)
+    if args.brief:
+        for path in grade.write_briefs(results, args.brief):
+            print(f"wrote {path}", file=sys.stderr)
+    return _grade_exit_code(results, args.fail_under)
 
 
 def cmd_diff(args):
@@ -1739,6 +1790,7 @@ _COMMANDS = {
     "fix": cmd_fix,
     "explain": cmd_explain,
     "scan": cmd_scan,
+    "grade": cmd_grade,
     "diff": cmd_diff,
     "trend": cmd_trend,
     "baseline": cmd_baseline,

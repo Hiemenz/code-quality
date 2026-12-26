@@ -18,7 +18,7 @@ import tempfile
 import warnings
 
 from codequality.config import DEFAULT_CONFIG, Config
-from codequality.report import build_summary
+from codequality.report import build_summary, render_badge
 from codequality.scanner import discover_files, scan_repo
 from codequality.scorer import compute_scores
 
@@ -244,6 +244,23 @@ def render_brief(result):
     return "\n".join(lines) + "\n"
 
 
+def _file_stem(target):
+    return re.sub(r"[^\w.-]+", "_", target).strip("._") or "repo"
+
+
+def write_badges(results, directory):
+    """Write one shields.io endpoint file per graded target."""
+    os.makedirs(directory, exist_ok=True)
+    paths = []
+    for r in results:
+        if r.get("summary"):
+            path = os.path.join(directory, f"{_file_stem(r['target'])}.json")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(render_badge(r["summary"]) + "\n")
+            paths.append(path)
+    return paths
+
+
 def write_briefs(results, directory):
     """Write one brief per graded target into `directory`; returns the paths."""
     os.makedirs(directory, exist_ok=True)
@@ -251,8 +268,7 @@ def write_briefs(results, directory):
     for r in results:
         if not r.get("summary"):
             continue
-        name = re.sub(r"[^\w.-]+", "_", r["target"]).strip("._") or "repo"
-        path = os.path.join(directory, f"{name}.md")
+        path = os.path.join(directory, f"{_file_stem(r['target'])}.md")
         with open(path, "w", encoding="utf-8") as f:
             f.write(render_brief(r))
         paths.append(path)

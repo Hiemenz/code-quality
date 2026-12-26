@@ -234,5 +234,12 @@ class ChangesSinceLastRunTest(GradeTest.Base):
         self.assertIn("new  75.0  c/d", text)
 
 
+class BadgesTest(GradeTest.Base):
+    def test_badges(self):
+        [path] = grade.write_badges([_sample()], self.root)
+        with open(path, encoding="utf-8") as f:
+            self.assertIn("75.0 (C)", f.read())
+
+
 if __name__ == "__main__":
     unittest.main()

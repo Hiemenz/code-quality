@@ -101,6 +101,7 @@ def _add_grade_subparser(sub):
                    help="Exit 1 if a category scores below MIN, e.g. security=80 (repeatable)")
     p.add_argument("--save", metavar="FILE", help="Also save full JSON results, for a later --compare")
     p.add_argument("--compare", metavar="FILE", help="Show the score change since a --save file")
+    p.add_argument("--badges", metavar="DIR", help="Write a shields.io endpoint JSON file per graded repo")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1116,6 +1117,8 @@ def cmd_grade(args):
     if previous is not None and args.format == "text":
         text += "\n\n" + grade_report.render_changes(results, previous)
     _emit(text, args.output)
+    if args.badges:
+        grade.write_badges(results, args.badges)
     if args.brief:
         for path in grade.write_briefs(results, args.brief):
             print(f"wrote {path}", file=sys.stderr)

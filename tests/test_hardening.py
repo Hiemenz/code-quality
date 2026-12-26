@@ -61,5 +61,15 @@ class HistorySurvivesRefTest(Base):
         self.assertEqual(seen, ["2"])
 
 
+class HistoryGetsLongerTimeoutTest(Base):
+    def test_history_gets_longer_timeout(self):
+        seen = []
+        with mock.patch.object(grade, "grade_target", side_effect=lambda t, **kw: seen.append(kw["timeout"]) or {"target": t, "summary": None}):
+            cli.main(["grade", "a/b", "-o", self.path("o")])
+            cli.main(["grade", "a/b", "--history", "-o", self.path("o")])
+            cli.main(["grade", "a/b", "--history", "--timeout", "5", "-o", self.path("o")])
+        self.assertEqual(seen, [300, 1800, 5])
+
+
 if __name__ == "__main__":
     unittest.main()

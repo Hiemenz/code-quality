@@ -109,7 +109,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--limit", type=int, default=30, help="Most repos to list with --owner (default: 30)")
     p.add_argument("--ref", help="Branch, tag or commit to grade (cloned repos only)")
     p.add_argument("--targets-file", metavar="FILE", help="Also grade the repos listed in FILE, one per line (# comments)")
-    p.add_argument("--timeout", type=float, default=300, help="Seconds allowed per git fetch (default: 300)")
+    p.add_argument("--timeout", type=float, default=None, help="Seconds per git fetch (default: 300; 1800 with --history)")
     p.add_argument("--include-forks", action="store_true", help="With --owner, grade forks too")
     p.add_argument("--include-archived", action="store_true", help="With --owner, grade archived repos too")
     p.add_argument("--top", type=int, default=0, metavar="N", help="Also list the N worst findings per repo (text format)")
@@ -1095,7 +1095,8 @@ def cmd_scan(args):
 
 def _grade_one(target, args):
     try:
-        result = grade.grade_target(target, ref=args.ref, jobs=args.jobs, timeout=args.timeout,
+        result = grade.grade_target(target, ref=args.ref, jobs=args.jobs,
+                                  timeout=args.timeout or (1800 if args.history else 300),
                                   exclude=args.exclude, cache=args.cache,
                                   history=args.history, vulns=args.vulns, ci_status=args.ci_status)
         result["target"] = grade.redact(result["target"])

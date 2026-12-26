@@ -100,13 +100,20 @@ def _add_setup_grade_subparser(sub):
     p.add_argument("--force", action="store_true", help="Replace an existing workflow")
 
 
+def _positive(text):
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return value
+
+
 def _add_grade_subparser(sub):
     p = sub.add_parser(
         "grade", help="Grade repos by owner/repo, git URL or path, ignoring their own config",
     )
     p.add_argument("targets", nargs="*", metavar="REPO", help="owner/repo, git URL or local directory")
     p.add_argument("--owner", help="Also grade a GitHub user's or org's own repos (needs `gh`)")
-    p.add_argument("--limit", type=int, default=30, help="Most repos to list with --owner (default: 30)")
+    p.add_argument("--limit", type=_positive, default=30, help="Most repos to list with --owner (default: 30)")
     p.add_argument("--ref", help="Branch, tag or commit to grade (cloned repos only)")
     p.add_argument("--targets-file", metavar="FILE", help="Also grade the repos listed in FILE, one per line (# comments)")
     p.add_argument("--timeout", type=float, default=None, help="Seconds per git fetch (default: 300; 1800 with --history)")
@@ -122,7 +129,7 @@ def _add_grade_subparser(sub):
     p.add_argument("--compare", metavar="FILE", help="Show the score change since a --save file")
     p.add_argument("--badges", metavar="DIR", help="Write a shields.io endpoint JSON file per graded repo")
     p.add_argument("--cache", metavar="DIR", help="Reuse a cloned repo result while its commit is unchanged")
-    p.add_argument("--repo-jobs", type=int, default=1, metavar="N", help="Grade N repos at once (each then uses one process)")
+    p.add_argument("--repo-jobs", type=_positive, default=1, metavar="N", help="Grade N repos at once (each then uses one process)")
     p.add_argument("--brief-files", type=int, default=15, metavar="N", help="Files listed in each brief (default: 15)")
     p.add_argument("--check-gaming", action="store_true", help="For local checkouts: exit 1 if uncommitted changes game the score")
     p.add_argument("--why", action="store_true", help="Show what to fix first (always shown for one repo)")

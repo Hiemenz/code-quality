@@ -123,5 +123,12 @@ class MissingOutputFolderIsCreatedTest(Base):
         self.assertEqual(code, 0)
 
 
+class CountsMustBePositiveTest(Base):
+    def test_counts_must_be_positive(self):
+        for flag in ("--limit", "--repo-jobs"):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                cli.build_parser().parse_args(["grade", "a/b", flag, "-1"])
+
+
 if __name__ == "__main__":
     unittest.main()

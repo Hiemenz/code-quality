@@ -24,8 +24,13 @@ project follows semantic versioning.
   (`scripts/weekly_digest.sh`).
 - `codequality setup-grade` adds a README badge and a pull request comment.
 
+- `grade --history`, `--ci-status` and `--vulns` (all opt-in), a list of repos
+  with no commits in two years, and `--trend-file`/`--chart`.
+
 ### Fixed
 
+- `history-secrets` now finds names such as `consumer_secret` and
+  `access_token`, and survives non-UTF-8 diffs.
 - Plain URLs, file names and header names are no longer reported as
   hardcoded secrets.
 - `codequality fix` gains four AST-guided rules — twelve total, up from

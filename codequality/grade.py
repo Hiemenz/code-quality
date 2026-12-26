@@ -38,7 +38,7 @@ class GradeError(Exception):
 def _run(cmd, timeout=None):
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout)
+        result = subprocess.run(cmd, capture_output=True, text=True, errors="replace", env=env, timeout=timeout)
     except subprocess.TimeoutExpired as e:
         raise GradeError(f"{cmd[0]} timed out after {timeout}s") from e
     except OSError as e:
@@ -100,9 +100,10 @@ def gaming_signs(root):
     catches the rest, and flags those attempts too.
     """
     signs = []
-    status = _run(["git", "-C", root, "status", "--porcelain", "--untracked-files=all"])
-    for line in status.splitlines():
-        code, path = line[:2], line.split()[-1]
+    # -z keeps paths with spaces or non-ASCII names intact.
+    status = _run(["git", "-C", root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"])
+    for entry in filter(None, status.split("\0")):
+        code, path = entry[:2], entry[3:]
         if "D" in code:
             signs.append(f"deleted {path}")
         elif os.path.basename(path) in _CONFIG_NAMES:

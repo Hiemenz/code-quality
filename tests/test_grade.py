@@ -302,5 +302,13 @@ class ImproveScriptParsesTest(GradeTest.Base):
         subprocess.run(["bash", "-n", script], check=True)
 
 
+class GamingPathWithSpaceTest(GradeTest.Base):
+    def test_gaming_path_with_space(self):
+        _write(self.root, "my file.py", "x = 1\n")
+        _git_repo(self.root)
+        _write(self.root, "my file.py", "x = 1  # codequality: ignore\n")
+        self.assertEqual(grade.gaming_signs(self.root), ["added suppression comments in my file.py"])
+
+
 if __name__ == "__main__":
     unittest.main()

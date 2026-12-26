@@ -17,6 +17,8 @@ project follows semantic versioning.
   `--timeout`), reporting (markdown/CSV/HTML, `--top`, `--compare`,
   `--badges`) and gating (`--min-grade`, `--require`, `--check-gaming`).
   `improve_repo.sh` can run several rounds (`ROUNDS`, `TARGET`).
+- `grade` scores a `practices` category from tracked files (tests, README,
+  CI, committed secrets and more). `scan` and `diff` are unchanged.
 - `codequality fix` gains four AST-guided rules — twelve total, up from
   eight. Unlike the existing line-edit rules, these parse the file once
   and splice at exact node offsets, so a lookalike inside a string

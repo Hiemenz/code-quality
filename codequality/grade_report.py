@@ -5,7 +5,7 @@ import html
 import io
 import json
 
-from codequality.grade import is_stale, next_steps
+from codequality.grade import is_stale, next_steps, printable
 
 
 def weakest_category(summary):
@@ -112,7 +112,7 @@ def render_top_findings(results, count):
             continue
         issues = sorted(r["summary"]["issues"], key=lambda i: (rank.get(i["severity"], 3), i["file"], i["line"]))
         lines.append(f"\n{r['target']}")
-        lines += [f"  [{i['severity']}] {i['file']}:{i['line']} {i['symbol']}" for i in issues[:count]]
+        lines += [printable(f"  [{i['severity']}] {i['file']}:{i['line']} {i['symbol']}") for i in issues[:count]]
     return "\n".join(lines)
 
 

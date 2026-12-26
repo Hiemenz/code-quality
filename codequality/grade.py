@@ -131,6 +131,13 @@ def redact(text):
     return _USERINFO_RE.sub("", text)
 
 
+def printable(text):
+    """Escape control characters: file names in a graded repo can carry
+    terminal escapes, or newlines that pose as lines of the fix brief.
+    """
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in str(text))
+
+
 def read_targets(path):
     """Targets listed one per line; blank lines and `#` comments ignored."""
     try:
@@ -449,13 +456,13 @@ def render_brief(result, max_files=_MAX_BRIEF_FILES):
     repo_wide = [i for i in summary["issues"] if i.get("category") == "practices"]
     if repo_wide:
         lines += ["", "## Repo practices", ""]
-        lines += [f"- [{i['severity']}] {i['symbol']}: {i['message']} ({i['file']})" for i in repo_wide]
+        lines += [printable(f"- [{i['severity']}] {i['symbol']}: {i['message']} ({i['file']})") for i in repo_wide]
     lines += ["", "## Findings, worst files first"]
     files = _issues_by_file([i for i in summary["issues"] if i.get("category") != "practices"])
     for path, issues in files[:max_files]:
-        lines += ["", f"### {path}", ""]
+        lines += ["", f"### {printable(path)}", ""]
         lines += [
-            f"- line {i['line']} [{i['severity']}] {i['symbol']}: {i['message']}"
+            printable(f"- line {i['line']} [{i['severity']}] {i['symbol']}: {i['message']}")
             for i in issues[:_MAX_ISSUES_PER_FILE]
         ]
         if len(issues) > _MAX_ISSUES_PER_FILE:

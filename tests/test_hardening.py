@@ -115,5 +115,13 @@ class CollidingNamesKeepBothFilesTest(Base):
         self.assertEqual(len(set(paths)), 2)
 
 
+class MissingOutputFolderIsCreatedTest(Base):
+    def test_missing_output_folder_is_created(self):
+        _write(self.root, "a.py", CODE)
+        code = cli.main(["grade", self.root, "-o", self.path("new", "o.txt"), "--save", self.path("s", "r.json"),
+                         "--trend-file", self.path("t", "t.jsonl"), "--chart", self.path("c", "c.html")])
+        self.assertEqual(code, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

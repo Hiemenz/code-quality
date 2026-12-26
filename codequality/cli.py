@@ -1122,6 +1122,8 @@ def _grade_exit_code(results, args, failures):
 
 def _grade_outputs(results, previous, args):
     """Print the results and write whatever files were asked for."""
+    for path in filter(None, (args.output, args.save, args.trend_file, args.chart)):
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     text = grade_report.RENDERERS[args.format](results)
     if args.format == "text":
         if args.why or len(results) == 1:

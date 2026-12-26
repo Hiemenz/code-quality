@@ -8,7 +8,7 @@ import unittest
 import warnings
 from unittest import mock
 
-from codequality import cli, grade, grade_report, grade_setup, practices
+from codequality import cli, grade, grade_extras, grade_report, grade_setup, grade_trend, history_secrets, practices
 from codequality.analyzers import secrets
 
 CODE = "def run(x):\n    return eval(x)  # codequality: ignore\n"
@@ -413,6 +413,19 @@ class DigestTest(unittest.TestCase):
     def test_script_parses(self):
         script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "weekly_digest.sh")
         self.assertEqual(subprocess.run(["bash", "-n", script]).returncode, 0)
+
+
+class HistoryTest(GradeTest.Base):
+    def test_removed_compound_named_secret_is_found(self):
+        _write(self.root, "auth.py", "consumer_secret = 'a1b2c3d4e5f6g7h8i9'\n")
+        _git_repo(self.root)
+        _write(self.root, "auth.py", "consumer_secret = None\n")
+        subprocess.run(["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                        "-c", "commit.gpgsign=false", "commit", "-qam", "remove"], check=True)
+        [hit] = history_secrets.scan(self.root)
+        self.assertNotIn("a1b2c3d4e5f6g7h8i9", str(hit))
+        summary = grade.grade_target(f"file://{self.root}", jobs=1, history=True)["summary"]
+        self.assertIn("secret-in-history", [i["symbol"] for i in summary["issues"]])
 
 
 if __name__ == "__main__":

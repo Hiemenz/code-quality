@@ -127,6 +127,9 @@ def _add_grade_subparser(sub):
     p.add_argument("--check-gaming", action="store_true", help="For local checkouts: exit 1 if uncommitted changes game the score")
     p.add_argument("--why", action="store_true", help="Show what to fix first (always shown for one repo)")
     p.add_argument("--digest", action="store_true", help="Short change summary for chat (use with --compare)")
+    p.add_argument("--history", action="store_true", help="Also search git history for removed secrets (full clone)")
+    p.add_argument("--vulns", action="store_true", help="Look up pinned dependencies in OSV (sends their names and versions)")
+    p.add_argument("--ci-status", action="store_true", help="For GitHub repos: check the latest CI runs passed (needs gh)")
     p.add_argument("--brief", metavar="DIR", help="Write a fix brief per graded repo into DIR")
     p.add_argument("--format", choices=sorted(grade_report.RENDERERS), default="text")
     p.add_argument("--output", "-o", help="Write the result to a file instead of stdout")
@@ -1091,7 +1094,8 @@ def cmd_scan(args):
 def _grade_one(target, args):
     try:
         return grade.grade_target(target, ref=args.ref, jobs=args.jobs, timeout=args.timeout,
-                                  exclude=args.exclude, cache=args.cache)
+                                  exclude=args.exclude, cache=args.cache,
+                                  history=args.history, vulns=args.vulns, ci_status=args.ci_status)
     except Exception as e:  # one broken repo must not abort the whole batch
         error = str(e) if isinstance(e, grade.GradeError) else f"{type(e).__name__}: {e}"
         return {"target": target, "commit": None, "summary": None, "error": error}
@@ -1187,6 +1191,9 @@ def cmd_grade(args):
         return 2
 
     results = grade.rank(_grade_all(targets, args), by=args.sort)
+    for r in results:
+        for warning in r.get("warnings", []):
+            print(f"warning: {r['target']}: {warning}", file=sys.stderr)
     _grade_outputs(results, previous, args)
     failures = grade.unmet(results, args.require)
     for message in failures:

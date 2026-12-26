@@ -9,9 +9,10 @@ Mechanically: walk commits (newest-first, optionally bounded -- see
 `DEFAULT_MAX_COMMITS` below), diff each one against its first parent
 (`codequality.git_utils.diff_text_for_commit`, same empty-tree-sha fallback
 for root commits as `edit_distance.py` uses), and run the *exact same*
-hardcoded-secret regex the generic per-language analyzer uses
-(`codequality.analyzers.secrets.SECRET_ASSIGN_RE` -- shared, not
-reimplemented here) against only the lines that commit *added*. A secret
+hardcoded-secret patterns as the other analyzers
+(`codequality.analyzers.secrets.LOOSE_ASSIGN_RE`, which also matches names
+like `consumer_secret`)
+against only the lines that commit *added*. A secret
 that was always there and never added within the scanned range doesn't
 need re-flagging on every single commit that happened to touch the file.
 
@@ -30,7 +31,7 @@ some earlier ref/tag (`git log SINCE..HEAD` semantics -- a *ref*, unlike
 the date-string `--since` accepted by `churn`/`edit-distance`/`commit-lint`).
 """
 
-from codequality.analyzers.secrets import SECRET_ASSIGN_RE, is_placeholder
+from codequality.analyzers.secrets import LOOSE_ASSIGN_RE, is_placeholder, is_reference
 from codequality.git_utils import GitError, _run, diff_text_for_commit, get_file_at_ref, parse_added_lines
 
 DEFAULT_MAX_COMMITS = 500
@@ -81,9 +82,9 @@ def _secret_hits_in_commit(cwd, sha):
         for lineno in sorted(linenos):
             if lineno < 1 or lineno > len(lines):
                 continue
-            m = SECRET_ASSIGN_RE.search(lines[lineno - 1])
-            if m and not is_placeholder(m.group(3)):
-                hits.append((path, lineno, m.group(1), m.group(3)))
+            m = LOOSE_ASSIGN_RE.search(lines[lineno - 1])
+            if m and not is_placeholder(m.group(2)) and not is_reference(m.group(2), m.group(1)):
+                hits.append((path, lineno, m.group(1), m.group(2)))
     return hits
 
 

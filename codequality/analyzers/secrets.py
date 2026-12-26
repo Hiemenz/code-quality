@@ -33,6 +33,12 @@ SECRET_ASSIGN_RE = re.compile(
     r"(?i)\b(pass(word|wd)?|secret|token|api[_-]?key|access[_-]?key)\b\s*[:=]\s*[\"']([^\"'\s]+)[\"']"
 )
 
+# Like SECRET_ASSIGN_RE, but the keyword may be part of a longer name
+# (`consumer_secret`, `ACCESS_TOKEN_2`), as the Python AST check allows.
+LOOSE_ASSIGN_RE = re.compile(
+    r"(?i)\b(\w*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)\w*)\s*[:=]\s*[\"']([^\"'\s]{8,})[\"']"
+)
+
 # Obvious non-secret placeholder values that would otherwise trip the checks
 # above (the empty-string alternative covers the AST path, where the name
 # already matched but the constant is "").

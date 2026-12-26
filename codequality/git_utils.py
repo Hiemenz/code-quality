@@ -17,7 +17,7 @@ EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 def _run(args, cwd):
     result = subprocess.run(
-        ["git"] + args, cwd=cwd, capture_output=True, text=True
+        ["git"] + args, cwd=cwd, capture_output=True, text=True, errors="replace"
     )
     if result.returncode != 0:
         raise GitError(result.stderr.strip() or f"git {' '.join(args)} failed")

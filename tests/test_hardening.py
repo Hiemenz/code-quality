@@ -275,5 +275,14 @@ class DeadWorkerDoesNotLoseTheBatchTest(Base):
             self.assertEqual(cli.main(["grade", "a/b", "c/d", "--repo-jobs", "2", "-o", self.path("o")]), 0)
 
 
+class UnusableCacheDoesNotLoseTheGradeTest(Base):
+    def test_unusable_cache_does_not_lose_the_grade(self):
+        _write(self.root, "a.py", CODE)
+        _git_repo(self.root)
+        _write(self.root, "not-a-dir", "")
+        result = grade.grade_target("file://" + self.root, jobs=1, cache=self.path("not-a-dir"))
+        self.assertIsNotNone(result["summary"])
+
+
 if __name__ == "__main__":
     unittest.main()

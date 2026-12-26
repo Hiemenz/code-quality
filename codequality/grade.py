@@ -16,6 +16,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import warnings
 from datetime import date
@@ -288,9 +289,15 @@ def _cached_grade(root, jobs, exclude, cache, target):
     except (OSError, ValueError):
         pass
     summary = _grade_directory(root, jobs, exclude)
-    os.makedirs(cache, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(summary, f)
+    try:
+        os.makedirs(cache, exist_ok=True)
+        # Written aside then renamed: parallel runs must not see half a file.
+        partial = f"{path}.{os.getpid()}"
+        with open(partial, "w", encoding="utf-8") as f:
+            json.dump(summary, f)
+        os.replace(partial, path)
+    except OSError as e:
+        print(f"warning: could not write the cache: {e}", file=sys.stderr)
     return summary
 
 

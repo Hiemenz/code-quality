@@ -122,5 +122,14 @@ class SlowGitTimesOutTest(GradeTest.Base):
                 grade.grade_target("a/b", timeout=1)
 
 
+class ForksAreOptInTest(GradeTest.Base):
+    def test_forks_are_opt_in(self):
+        with mock.patch.object(grade, "_run", return_value="[]") as run:
+            grade.list_owner_repos("o", 5)
+            self.assertIn("--source", run.call_args[0][0])
+            grade.list_owner_repos("o", 5, forks=True)
+            self.assertNotIn("--source", run.call_args[0][0])
+
+
 if __name__ == "__main__":
     unittest.main()

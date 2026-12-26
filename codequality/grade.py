@@ -67,16 +67,16 @@ def read_targets(path):
     return [line for line in lines if line]
 
 
-def list_owner_repos(owner, limit):
+def list_owner_repos(owner, limit, forks=False):
     """`owner/repo` for each of a GitHub user's or org's own repos (forks and
     archived repos skipped). Needs an authenticated `gh`.
     """
     if owner.startswith("-"):
         raise GradeError(f"invalid owner: {owner}")
-    out = _run([
-        "gh", "repo", "list", owner, "--source", "--no-archived",
-        "--limit", str(limit), "--json", "nameWithOwner",
-    ])
+    cmd = ["gh", "repo", "list", owner, "--limit", str(limit), "--json", "nameWithOwner", "--no-archived"]
+    if not forks:
+        cmd.append("--source")
+    out = _run(cmd)
     return sorted(repo["nameWithOwner"] for repo in json.loads(out or "[]"))
 
 
